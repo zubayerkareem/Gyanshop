@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useCart } from '@/context/CartContext'
 import { api } from '@/lib/api'
 import { formatPrice } from '@/lib/utils'
+import { getDeviceId } from '@/lib/deviceId'
+import { initMetaPixel, trackEvent } from '@/lib/metaPixel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -12,38 +14,21 @@ import { Separator } from '@/components/ui/separator'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2, Trash2 } from 'lucide-react'
 
-// Fires the browser-side Meta Pixel Purchase event for server deduplication.
-function fireMetaPixelPurchase({ pixelId, eventId, value, contents }) {
+// Fires the browser-side Meta Pixel Purchase event, deduped against the
+// server-side CAPI Purchase event (fired from backend/api/orders.php) via
+// the shared event_id the server returns. The base pixel script is already
+// loaded app-wide (see lib/metaPixel.js), but we still await initMetaPixel()
+// here in case this is the very first page the visitor lands on.
+async function fireMetaPixelPurchase({ eventId, value, contents }) {
+  const pixelId = await initMetaPixel()
   if (!pixelId || typeof window.fbq !== 'function') return
 
-  window.fbq('init', pixelId)
   window.fbq('track', 'Purchase', {
     currency: 'BDT',
     value,
     contents,
     content_type: 'product',
   }, { eventID: eventId })
-}
-
-// Inject the Meta Pixel base script once.
-function loadMetaPixel(pixelId) {
-  if (!pixelId || document.getElementById('fb-pixel-script')) return
-
-  const n = window.fbq = function (...args) { n.callMethod ? n.callMethod(...args) : n.queue.push(args) }
-  if (!window._fbq) window._fbq = n
-  n.push = n
-  n.loaded = true
-  n.version = '2.0'
-  n.queue = []
-
-  const s = document.createElement('script')
-  s.id = 'fb-pixel-script'
-  s.async = true
-  s.src = 'https://connect.facebook.net/en_US/fbevents.js'
-  document.head.appendChild(s)
-
-  window.fbq('init', pixelId)
-  window.fbq('track', 'PageView')
 }
 
 export default function Checkout() {
@@ -58,18 +43,63 @@ export default function Checkout() {
   })
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState(null)
-  const [pixelId, setPixelId]   = useState('')
 
-  // Fetch pixel ID and initialise the script
+  const [shipping, setShipping] = useState({ delivery_charge_amount: 0, free_delivery_threshold: 0 })
+  const [couponInput, setCouponInput]     = useState('')
+  const [couponApplied, setCouponApplied] = useState(null) // { code, discount_amount } | null
+  const [couponMessage, setCouponMessage] = useState(null)
+  const [couponChecking, setCouponChecking] = useState(false)
+
   useEffect(() => {
-    api.getPixelId()
-      .then(({ pixel_id }) => {
-        if (pixel_id) {
-          setPixelId(pixel_id)
-          loadMetaPixel(pixel_id)
-        }
-      })
-      .catch(() => {}) // non-fatal
+    api.getShipping().then(setShipping).catch(() => {})
+  }, [])
+
+  const discount   = couponApplied?.discount_amount || 0
+  const netTotal    = Math.max(0, total - discount)
+  const deliveryEstimate = netTotal >= shipping.free_delivery_threshold ? 0 : shipping.delivery_charge_amount
+  const grandTotal  = netTotal + deliveryEstimate
+
+  async function handleApplyCoupon() {
+    const code = couponInput.trim()
+    if (!code) return
+    setCouponChecking(true)
+    setCouponMessage(null)
+    try {
+      const res = await api.validateCoupon({ code, subtotal: total })
+      if (res.valid) {
+        setCouponApplied({ code: code.toUpperCase(), discount_amount: res.discount_amount })
+        setCouponMessage(null)
+      } else {
+        setCouponApplied(null)
+        setCouponMessage(res.message || 'কুপন কোডটি সঠিক নয়')
+      }
+    } catch (err) {
+      setCouponApplied(null)
+      setCouponMessage(err.message)
+    } finally {
+      setCouponChecking(false)
+    }
+  }
+
+  function handleRemoveCoupon() {
+    setCouponApplied(null)
+    setCouponInput('')
+    setCouponMessage(null)
+  }
+
+  // Fire InitiateCheckout once when the customer lands on this page with a
+  // non-empty cart.
+  useEffect(() => {
+    if (items.length === 0) return
+    trackEvent('InitiateCheckout', {
+      customData: {
+        currency:     'BDT',
+        value:        total,
+        content_type: 'product',
+        contents:     items.map(i => ({ id: String(i.product_id), quantity: i.quantity })),
+      },
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   function handleChange(e) {
@@ -86,24 +116,38 @@ export default function Checkout() {
     try {
       const body = {
         ...form,
+        device_id: getDeviceId(),
+        coupon_code: couponApplied?.code || undefined,
         items: items.map(i => ({
           product_id: i.product_id,
+          variant_id: i.variant_id || undefined,
           quantity:   i.quantity,
         })),
       }
 
-      const { order_id, event_id, total: serverTotal } = await api.createOrder(body)
+      const {
+        order_id, event_id,
+        total: serverTotal, subtotal: serverSubtotal,
+        delivery_charge: serverDelivery, discount_amount: serverDiscount,
+      } = await api.createOrder(body)
 
       // Browser-side Pixel event (deduped with server CAPI via event_id)
-      fireMetaPixelPurchase({
-        pixelId,
+      await fireMetaPixelPurchase({
         eventId:  event_id,
         value:    serverTotal,
         contents: items.map(i => ({ id: String(i.product_id), quantity: i.quantity })),
       })
 
       clearCart()
-      navigate('/order-success', { state: { order_id, total: serverTotal } })
+      navigate('/order-success', {
+        state: {
+          order_id,
+          total:           serverTotal,
+          subtotal:        serverSubtotal,
+          delivery_charge: serverDelivery,
+          discount_amount: serverDiscount,
+        },
+      })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -132,9 +176,12 @@ export default function Checkout() {
           </CardHeader>
           <CardContent className="space-y-4">
             {items.map(item => (
-              <div key={item.product_id} className="flex items-center gap-3">
+              <div key={`${item.product_id}-${item.variant_id ?? 'base'}`} className="flex items-center gap-3">
                 <div className="flex-1 min-w-0">
                   <p className="font-medium truncate">{item.product_name}</p>
+                  {item.variant_label && (
+                    <p className="text-xs text-muted-foreground">{item.variant_label}</p>
+                  )}
                   <p className="text-sm text-muted-foreground">
                     {formatPrice(item.price)} × {item.quantity}
                   </p>
@@ -144,7 +191,7 @@ export default function Checkout() {
                   variant="ghost"
                   size="icon"
                   className="shrink-0 text-destructive hover:text-destructive"
-                  onClick={() => removeItem(item.product_id)}
+                  onClick={() => removeItem(item.product_id, item.variant_id)}
                 >
                   <Trash2 className="h-4 w-4" />
                 </Button>
@@ -152,9 +199,59 @@ export default function Checkout() {
             ))}
 
             <Separator />
+
+            {/* Coupon */}
+            <div className="space-y-1.5">
+              {couponApplied ? (
+                <div className="flex items-center justify-between rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+                  <span className="font-medium text-primary">কুপন প্রয়োগ হয়েছে: {couponApplied.code}</span>
+                  <button type="button" onClick={handleRemoveCoupon} className="text-xs text-muted-foreground hover:text-destructive transition-colors">
+                    সরান
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="কুপন কোড"
+                    value={couponInput}
+                    onChange={e => setCouponInput(e.target.value)}
+                  />
+                  <Button type="button" variant="outline" onClick={handleApplyCoupon} disabled={couponChecking || !couponInput.trim()}>
+                    {couponChecking ? <Loader2 className="h-4 w-4 animate-spin" /> : 'প্রয়োগ করুন'}
+                  </Button>
+                </div>
+              )}
+              {couponMessage && <p className="text-xs text-destructive">{couponMessage}</p>}
+            </div>
+
+            <Separator />
+
+            <div className="space-y-1.5 text-sm">
+              <div className="flex justify-between text-muted-foreground">
+                <span>সাবটোটাল</span>
+                <span>{formatPrice(total)}</span>
+              </div>
+              {discount > 0 && (
+                <div className="flex justify-between text-primary">
+                  <span>কুপন ছাড়</span>
+                  <span>−{formatPrice(discount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-muted-foreground">
+                <span>ডেলিভারি চার্জ</span>
+                <span>{deliveryEstimate === 0 ? 'ফ্রি' : formatPrice(deliveryEstimate)}</span>
+              </div>
+              {deliveryEstimate > 0 && shipping.free_delivery_threshold > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  আরও {formatPrice(shipping.free_delivery_threshold - netTotal)} অর্ডার করলে ফ্রি ডেলিভারি!
+                </p>
+              )}
+            </div>
+
+            <Separator />
             <div className="flex justify-between font-bold text-lg">
               <span>মোট</span>
-              <span className="text-primary">{formatPrice(total)}</span>
+              <span className="text-primary">{formatPrice(grandTotal)}</span>
             </div>
           </CardContent>
         </Card>

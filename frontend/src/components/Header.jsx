@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
-import { ShoppingCart, Phone, Mail, Package, Search, Menu, X, ImageIcon, TrendingUp } from 'lucide-react'
+import { ShoppingCart, Phone, Mail, Package, Search, Menu, X, ImageIcon, TrendingUp, Heart } from 'lucide-react'
 import { useCart } from '@/context/CartContext'
+import { useWishlist } from '@/context/WishlistContext'
 import { api } from '@/lib/api'
 import { formatPrice } from '@/lib/utils'
 
@@ -191,9 +192,30 @@ function SearchBar({ isMobile = false }) {
   )
 }
 
+const MARQUEE_ITEMS = [
+  '১৮০০ টাকা অর্ডারে ডেলিভারি চার্জ ফ্রি!',
+  'মাত্র ২৫০০ টাকা অর্ডারে ২৫০ গ্রাম হাতে তৈরি লাল চিনি এবং ডেলিভারি চার্জ ফ্রি!',
+  'মাত্র ৩৫০০ টাকা অর্ডারে ৫০০ গ্রাম হাতে তৈরি লাল চিনি এবং ডেলিভারি চার্জ ফ্রি!',
+  // TODO: ৳৫০০০ তালিকা এখনো সম্পূর্ণ নয় — বাকি অংশ পাঠালে যোগ করে দেব।
+  // 'মাত্র ৫০০০ টাকা অর্ডারে ৫০০ গ্রাম হাতে তৈরি লাল চিনি, ২৫০ গ্রাম ...',
+]
+const MARQUEE_TEXT = MARQUEE_ITEMS.join('   🔥   ')
+
+function MarqueeBar() {
+  return (
+    <div className="w-full overflow-hidden bg-black py-1.5">
+      <div className="flex w-max animate-marquee whitespace-nowrap">
+        <span className="px-6 text-xs font-medium text-white sm:text-sm">{MARQUEE_TEXT}</span>
+        <span className="px-6 text-xs font-medium text-white sm:text-sm" aria-hidden="true">{MARQUEE_TEXT}</span>
+      </div>
+    </div>
+  )
+}
+
 export default function Header() {
   const { items } = useCart()
   const count    = items.reduce((s, i) => s + i.quantity, 0)
+  const { count: wishCount } = useWishlist()
   const location = useLocation()
   const [drawerOpen, setDrawerOpen] = useState(false)
 
@@ -201,6 +223,7 @@ export default function Header() {
 
   return (
     <>
+      <MarqueeBar />
       <header className="sticky top-0 z-40 w-full bg-background shadow-sm">
 
         {/* Top info bar — desktop only */}
@@ -214,9 +237,9 @@ export default function Header() {
                 <Mail className="h-3 w-3" />care@amarshop.com.bd
               </a>
             </div>
-            <a href="#" className="flex items-center gap-1.5 hover:text-primary transition-colors">
+            <Link to="/track-order" className="flex items-center gap-1.5 hover:text-primary transition-colors">
               <Package className="h-3 w-3" />অর্ডার ট্র্যাক করুন
-            </a>
+            </Link>
           </div>
         </div>
 
@@ -235,8 +258,18 @@ export default function Header() {
                 আমার শপ
               </Link>
 
-              <Link to="/checkout" aria-label={`কার্ট, ${count}টি পণ্য`}
+              <Link to="/wishlist" aria-label={`পছন্দের তালিকা, ${wishCount}টি পণ্য`}
                 className="relative ml-auto flex h-9 w-9 items-center justify-center rounded-lg text-foreground hover:bg-muted transition-colors">
+                <Heart className="h-5 w-5" />
+                {wishCount > 0 && (
+                  <span className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-white">
+                    {wishCount}
+                  </span>
+                )}
+              </Link>
+
+              <Link to="/checkout" aria-label={`কার্ট, ${count}টি পণ্য`}
+                className="relative flex h-9 w-9 items-center justify-center rounded-lg text-foreground hover:bg-muted transition-colors">
                 <ShoppingCart className="h-5 w-5" />
                 {count > 0 && (
                   <span className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-white">
@@ -259,6 +292,16 @@ export default function Header() {
               <div className="flex flex-1">
                 <SearchBar />
               </div>
+              <Link to="/wishlist" aria-label={`পছন্দের তালিকা, ${wishCount}টি পণ্য`}
+                className="relative flex shrink-0 items-center gap-1.5 rounded-[6px] border border-border px-3 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary hover:text-primary">
+                <Heart className="h-5 w-5" />
+                <span>পছন্দ</span>
+                {wishCount > 0 && (
+                  <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-white">
+                    {wishCount}
+                  </span>
+                )}
+              </Link>
               <Link to="/checkout" aria-label={`কার্ট, ${count}টি পণ্য`}
                 className="relative flex shrink-0 items-center gap-1.5 rounded-[6px] border border-border px-3 py-2 text-sm font-medium text-foreground transition-colors hover:border-primary hover:text-primary">
                 <ShoppingCart className="h-5 w-5" />
@@ -298,6 +341,9 @@ export default function Header() {
               })}
             </nav>
             <div className="border-t border-border px-4 py-4 space-y-2 text-xs text-muted-foreground">
+              <Link to="/track-order" className="flex items-center gap-2 hover:text-primary transition-colors">
+                <Package className="h-3.5 w-3.5" />অর্ডার ট্র্যাক করুন
+              </Link>
               <a href="tel:+8801713429060" className="flex items-center gap-2 hover:text-primary transition-colors">
                 <Phone className="h-3.5 w-3.5" />+8801713429060
               </a>

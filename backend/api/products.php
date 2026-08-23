@@ -11,18 +11,63 @@ if ($method !== 'GET') {
 $id = isset($_GET['id']) ? (int) $_GET['id'] : null;
 
 if ($id !== null) {
-    // Single product
-    $stmt = $db->prepare('SELECT * FROM products WHERE id = ? LIMIT 1');
+    $stmt = $db->prepare(
+        'SELECT p.*, c.name AS category_name
+         FROM products p
+         LEFT JOIN categories c ON c.id = p.category_id
+         WHERE p.id = ? LIMIT 1'
+    );
     $stmt->execute([$id]);
     $product = $stmt->fetch();
+    if (!$product) json_error('Product not found', 404);
 
-    if (!$product) {
-        json_error('Product not found', 404);
-    }
+    $vStmt = $db->prepare('SELECT * FROM product_variants WHERE product_id = ? ORDER BY id');
+    $vStmt->execute([$id]);
+    $product['variants'] = $vStmt->fetchAll();
 
     json_response($product);
 }
 
-// All products
-$stmt = $db->query('SELECT * FROM products ORDER BY created_at DESC');
+// Build dynamic query for list
+$where  = [];
+$params = [];
+
+if (!empty($_GET['category_id'])) {
+    $where[]  = 'p.category_id = ?';
+    $params[] = (int) $_GET['category_id'];
+}
+
+if (isset($_GET['in_stock']) && $_GET['in_stock'] === '1') {
+    $where[] = 'p.stock > 0';
+}
+
+if (isset($_GET['min_price']) && is_numeric($_GET['min_price'])) {
+    $where[]  = 'p.price >= ?';
+    $params[] = (float) $_GET['min_price'];
+}
+
+if (isset($_GET['max_price']) && is_numeric($_GET['max_price'])) {
+    $where[]  = 'p.price <= ?';
+    $params[] = (float) $_GET['max_price'];
+}
+
+$whereClause = $where ? 'WHERE ' . implode(' AND ', $where) : '';
+
+$allowedSort = [
+    'newest'      => 'p.created_at DESC',
+    'price_asc'   => 'p.price ASC',
+    'price_desc'  => 'p.price DESC',
+    'name_asc'    => 'p.name ASC',
+    'name_desc'   => 'p.name DESC',
+];
+$sort = $allowedSort[$_GET['sort'] ?? ''] ?? 'p.created_at DESC';
+
+$sql = "SELECT p.*, c.name AS category_name
+        FROM products p
+        LEFT JOIN categories c ON c.id = p.category_id
+        {$whereClause}
+        ORDER BY {$sort}";
+
+$stmt = $db->prepare($sql);
+$stmt->execute($params);
 json_response($stmt->fetchAll());

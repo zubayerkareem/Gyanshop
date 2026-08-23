@@ -11,121 +11,74 @@ function getYouTubeId(url) {
   return m ? m[1] : null
 }
 
-// ── Coverflow Slider ──────────────────────────────────────
-const CFG_DESK = {
-  '-2': { x: -430, scale: 0.52, opacity: 0.40, z: 1 },
-  '-1': { x: -240, scale: 0.74, opacity: 0.72, z: 5 },
-   '0': { x:    0, scale: 1.00, opacity: 1.00, z: 10 },
-   '1': { x:  240, scale: 0.74, opacity: 0.72, z: 5 },
-   '2': { x:  430, scale: 0.52, opacity: 0.40, z: 1 },
-}
-const CFG_MOB = {
-  '-1': { x: -155, scale: 0.70, opacity: 0.65, z: 5 },
-   '0': { x:    0, scale: 1.00, opacity: 1.00, z: 10 },
-   '1': { x:  155, scale: 0.70, opacity: 0.65, z: 5 },
-}
-
-function CoverflowSlider({ slides }) {
+// ── Hero carousel (wide banner, left column) ──────────────
+function HeroCarousel({ slides }) {
   const [active, setActive]   = useState(0)
-  const [mobile, setMobile]   = useState(false)
   const [videoId, setVideoId] = useState(null)
   const timerRef = useRef(null)
   const n = slides.length
 
-  useEffect(() => {
-    const check = () => setMobile(window.innerWidth < 640)
-    check()
-    window.addEventListener('resize', check)
-    return () => window.removeEventListener('resize', check)
-  }, [])
-
   const startTimer = useCallback(() => {
     clearInterval(timerRef.current)
-    timerRef.current = setInterval(() => setActive(a => (a + 1) % n), 3400)
+    if (n > 1) timerRef.current = setInterval(() => setActive(a => (a + 1) % n), 4500)
   }, [n])
 
   useEffect(() => { startTimer(); return () => clearInterval(timerRef.current) }, [startTimer])
 
   const go = useCallback((dir) => { setActive(a => (a + dir + n) % n); startTimer() }, [n, startTimer])
 
-  const cfg    = mobile ? CFG_MOB : CFG_DESK
-  const maxPos = mobile ? 1 : 2
-
   return (
-    <>
-      <section className="relative w-full select-none pb-12">
-        <div className="relative mx-auto flex items-center justify-center overflow-hidden" style={{ height: mobile ? 340 : 500 }}>
-          {slides.map((slide, i) => {
-            let p = ((i - active + n) % n)
-            if (p > n / 2) p -= n
-            if (Math.abs(p) > maxPos) return null
-            const c        = cfg[String(p)]
-            const vid      = getYouTubeId(slide.video_url)
-            const isCenter = p === 0
-
-            return (
-              <div
-                key={slide.id}
-                onClick={() => { setActive(i); startTimer() }}
-                className="absolute cursor-pointer"
-                style={{
-                  transform: `translateX(${c.x}px) scale(${c.scale})`,
-                  opacity: c.opacity,
-                  zIndex: c.z,
-                  transition: 'transform 0.52s cubic-bezier(0.25,0.46,0.45,0.94), opacity 0.52s ease',
-                  willChange: 'transform, opacity',
-                }}
-              >
-                <div
-                  className="relative overflow-hidden rounded-3xl shadow-xl bg-muted"
-                  style={{ width: mobile ? 180 : 240, height: mobile ? 300 : 420 }}
-                >
-                  <img
-                    src={slide.image_url}
-                    alt={`স্লাইড ${i + 1}`}
-                    className="h-full w-full object-cover"
-                    draggable={false}
-                  />
-                  {vid && isCenter && (
-                    <button
-                      onClick={e => { e.stopPropagation(); setVideoId(vid) }}
-                      aria-label="ভিডিও চালান"
-                      className="absolute inset-0 flex items-center justify-center bg-black/20 hover:bg-black/30 transition-colors"
-                    >
-                      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-white/90 shadow-lg">
-                        <Play className="h-6 w-6 fill-primary text-primary ml-1" />
-                      </div>
-                    </button>
-                  )}
-                  {vid && !isCenter && (
-                    <div className="absolute bottom-3 right-3 flex h-7 w-7 items-center justify-center rounded-full bg-black/60">
-                      <Play className="h-3.5 w-3.5 fill-white text-white ml-0.5" />
-                    </div>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-
-        <button onClick={() => go(-1)} aria-label="আগের স্লাইড"
-          className="absolute left-2 sm:left-4 top-1/2 -translate-y-8 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-border bg-background shadow-sm hover:border-primary hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <ChevronLeft className="h-5 w-5" />
-        </button>
-        <button onClick={() => go(1)} aria-label="পরের স্লাইড"
-          className="absolute right-2 sm:right-4 top-1/2 -translate-y-8 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-border bg-background shadow-sm hover:border-primary hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <ChevronRight className="h-5 w-5" />
-        </button>
-
-        <div className="absolute bottom-4 left-0 right-0 flex justify-center gap-1.5">
-          {slides.map((_, i) => (
-            <button key={i} onClick={() => { setActive(i); startTimer() }}
-              aria-label={`স্লাইড ${i + 1}`}
-              className={`h-1.5 rounded-full transition-all duration-300 ${i === active ? 'w-5 bg-primary' : 'w-1.5 bg-muted-foreground/30'}`}
+    <div className="relative h-full w-full select-none overflow-hidden rounded-2xl bg-muted">
+      {slides.map((slide, i) => {
+        const vid = getYouTubeId(slide.video_url)
+        return (
+          <div
+            key={slide.id}
+            className="absolute inset-0 transition-opacity duration-700 ease-in-out"
+            style={{ opacity: i === active ? 1 : 0, pointerEvents: i === active ? 'auto' : 'none' }}
+          >
+            <img
+              src={slide.image_url}
+              alt={`স্লাইড ${i + 1}`}
+              className="h-full w-full object-cover"
+              draggable={false}
             />
-          ))}
-        </div>
-      </section>
+            {vid && (
+              <button
+                onClick={() => setVideoId(vid)}
+                aria-label="ভিডিও চালান"
+                className="absolute inset-0 flex items-center justify-center bg-black/10 hover:bg-black/20 transition-colors"
+              >
+                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-white/90 shadow-lg">
+                  <Play className="h-6 w-6 fill-primary text-primary ml-1" />
+                </div>
+              </button>
+            )}
+          </div>
+        )
+      })}
+
+      {n > 1 && (
+        <>
+          <button onClick={() => go(-1)} aria-label="আগের স্লাইড"
+            className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 z-20 flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-white/80 shadow-sm hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <ChevronLeft className="h-5 w-5 text-foreground" />
+          </button>
+          <button onClick={() => go(1)} aria-label="পরের স্লাইড"
+            className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 z-20 flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-white/80 shadow-sm hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <ChevronRight className="h-5 w-5 text-foreground" />
+          </button>
+
+          <div className="absolute bottom-3 left-0 right-0 flex justify-center gap-1.5 z-20">
+            {slides.map((_, i) => (
+              <button key={i} onClick={() => { setActive(i); startTimer() }}
+                aria-label={`স্লাইড ${i + 1}`}
+                className={`h-1.5 rounded-full transition-all duration-300 ${i === active ? 'w-5 bg-primary' : 'w-1.5 bg-white/70'}`}
+              />
+            ))}
+          </div>
+        </>
+      )}
 
       {/* YouTube modal */}
       {videoId && (
@@ -152,7 +105,53 @@ function CoverflowSlider({ slides }) {
           </div>
         </div>
       )}
-    </>
+    </div>
+  )
+}
+
+// ── Side promo banner (right column, clickable if linked) ─
+function SideBanner({ banner, className = '' }) {
+  const inner = (
+    <img
+      src={banner.image_url}
+      alt=""
+      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+      draggable={false}
+    />
+  )
+  const wrapperClass = `group block overflow-hidden rounded-2xl bg-muted ${className}`
+
+  if (!banner.target_url) return <div className={wrapperClass}>{inner}</div>
+  if (banner.target_url.startsWith('/')) {
+    return <Link to={banner.target_url} className={wrapperClass}>{inner}</Link>
+  }
+  return (
+    <a href={banner.target_url} target="_blank" rel="noopener noreferrer" className={wrapperClass}>
+      {inner}
+    </a>
+  )
+}
+
+// ── Hero section — wide banner + 2 stacked side banners ────
+function HeroSection({ heroSlides, sideBanners }) {
+  if (heroSlides.length === 0) return null
+
+  return (
+    <section className="w-full py-6">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[7fr_3fr] sm:h-[420px]">
+        <div className="h-[220px] sm:h-full">
+          <HeroCarousel slides={heroSlides} />
+        </div>
+
+        {sideBanners.length > 0 && (
+          <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-col sm:h-full">
+            {sideBanners.map(banner => (
+              <SideBanner key={banner.id} banner={banner} className="aspect-square sm:aspect-auto sm:flex-1" />
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
   )
 }
 
@@ -193,10 +192,13 @@ export default function Home() {
       )
     : products
 
+  const heroSlides  = slides.filter(s => s.type !== 'side')
+  const sideBanners = slides.filter(s => s.type === 'side').slice(0, 2)
+
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16">
 
-      {!q && slides.length > 0 && <CoverflowSlider slides={slides} />}
+      {!q && <HeroSection heroSlides={heroSlides} sideBanners={sideBanners} />}
 
       {/* Category section — dynamic */}
       {!q && categories.length > 0 && (
@@ -208,8 +210,9 @@ export default function Home() {
           </div>
           <div className={`grid gap-3 ${categories.length <= 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3 sm:grid-cols-6'}`}>
             {categories.map(cat => (
-              <button
+              <Link
                 key={cat.id}
+                to={`/shop?cat=${cat.id}`}
                 className="group flex flex-col items-center gap-2.5 rounded-xl border border-border bg-card p-3 transition-all hover:border-primary hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <div className="h-14 w-14 overflow-hidden rounded-lg bg-muted border border-border group-hover:border-primary/30 transition-colors">
@@ -221,7 +224,7 @@ export default function Home() {
                   }
                 </div>
                 <span className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors leading-tight text-center">{cat.name}</span>
-              </button>
+              </Link>
             ))}
           </div>
         </section>

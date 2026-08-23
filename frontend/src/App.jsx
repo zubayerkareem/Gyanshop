@@ -1,6 +1,7 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { AuthProvider } from '@/context/AuthContext'
 import { CartProvider } from '@/context/CartContext'
+import { WishlistProvider } from '@/context/WishlistContext'
 import ProtectedRoute from '@/components/ProtectedRoute'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
@@ -8,14 +9,37 @@ import Home from '@/pages/Home'
 import Product from '@/pages/Product'
 import Checkout from '@/pages/Checkout'
 import OrderSuccess from '@/pages/OrderSuccess'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Loader2 } from 'lucide-react'
 import StaticPage from '@/pages/StaticPage'
 import BlogPost from '@/pages/BlogPost'
 import Blog from '@/pages/Blog'
 import Shop from '@/pages/Shop'
 import AdminLogin from '@/pages/admin/Login'
+import TrackOrder from '@/pages/TrackOrder'
+import Wishlist from '@/pages/Wishlist'
+import SalesPopup from '@/components/SalesPopup'
+import { trackEvent } from '@/lib/metaPixel'
 const Dashboard = lazy(() => import('@/pages/admin/Dashboard'))
+const ProductEditor = lazy(() => import('@/pages/admin/ProductEditor'))
+
+function ScrollToTop() {
+  const { pathname } = useLocation()
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
+  return null
+}
+
+// Loads the Meta Pixel once app-wide and fires a PageView on every route
+// change — admin routes are excluded (not customer-facing, shouldn't
+// pollute ad data).
+function MetaPixelTracker() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    if (pathname.startsWith('/admin')) return
+    trackEvent('PageView')
+  }, [pathname])
+  return null
+}
 
 function PublicLayout({ children }) {
   return (
@@ -32,30 +56,57 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <CartProvider>
-          <Routes>
-            {/* Public routes with header/footer */}
-            <Route path="/" element={<PublicLayout><Home /></PublicLayout>} />
-            <Route path="/product/:id" element={<PublicLayout><Product /></PublicLayout>} />
-            <Route path="/checkout" element={<PublicLayout><Checkout /></PublicLayout>} />
-            <Route path="/order-success" element={<PublicLayout><OrderSuccess /></PublicLayout>} />
-            <Route path="/page/:slug" element={<PublicLayout><StaticPage /></PublicLayout>} />
-            <Route path="/shop" element={<PublicLayout><Shop /></PublicLayout>} />
-            <Route path="/blog" element={<PublicLayout><Blog /></PublicLayout>} />
-            <Route path="/blog/:slug" element={<PublicLayout><BlogPost /></PublicLayout>} />
+          <WishlistProvider>
+            <ScrollToTop />
+            <MetaPixelTracker />
+            <SalesPopup />
+            <Routes>
+              {/* Public routes with header/footer */}
+              <Route path="/" element={<PublicLayout><Home /></PublicLayout>} />
+              <Route path="/product/:id" element={<PublicLayout><Product /></PublicLayout>} />
+              <Route path="/checkout" element={<PublicLayout><Checkout /></PublicLayout>} />
+              <Route path="/order-success" element={<PublicLayout><OrderSuccess /></PublicLayout>} />
+              <Route path="/track-order" element={<PublicLayout><TrackOrder /></PublicLayout>} />
+              <Route path="/wishlist" element={<PublicLayout><Wishlist /></PublicLayout>} />
+              <Route path="/page/:slug" element={<PublicLayout><StaticPage /></PublicLayout>} />
+              <Route path="/shop" element={<PublicLayout><Shop /></PublicLayout>} />
+              <Route path="/blog" element={<PublicLayout><Blog /></PublicLayout>} />
+              <Route path="/blog/:slug" element={<PublicLayout><BlogPost /></PublicLayout>} />
 
-            {/* Admin routes — no public layout */}
-            <Route path="/admin" element={<AdminLogin />} />
-            <Route
-              path="/admin/dashboard"
-              element={
-                <ProtectedRoute>
-                  <Suspense fallback={<div className="flex h-screen items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>}>
-                    <Dashboard />
-                  </Suspense>
-                </ProtectedRoute>
-              }
-            />
-          </Routes>
+              {/* Admin routes — no public layout */}
+              <Route path="/admin" element={<AdminLogin />} />
+              <Route
+                path="/admin/dashboard"
+                element={
+                  <ProtectedRoute>
+                    <Suspense fallback={<div className="flex h-screen items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>}>
+                      <Dashboard />
+                    </Suspense>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/products/new"
+                element={
+                  <ProtectedRoute>
+                    <Suspense fallback={<div className="flex h-screen items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>}>
+                      <ProductEditor />
+                    </Suspense>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/products/:id/edit"
+                element={
+                  <ProtectedRoute>
+                    <Suspense fallback={<div className="flex h-screen items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>}>
+                      <ProductEditor />
+                    </Suspense>
+                  </ProtectedRoute>
+                }
+              />
+            </Routes>
+          </WishlistProvider>
         </CartProvider>
       </AuthProvider>
     </BrowserRouter>

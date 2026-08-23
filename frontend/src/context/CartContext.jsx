@@ -1,32 +1,54 @@
 import { createContext, useContext, useState, useCallback } from 'react'
+import { trackEvent } from '@/lib/metaPixel'
 
 const CartContext = createContext(null)
+
+function variantLabel(variant) {
+  if (!variant) return null
+  return [variant.option1, variant.option2, variant.option3].filter(Boolean).join(' / ') || null
+}
 
 export function CartProvider({ children }) {
   const [items, setItems] = useState([])
 
-  const addItem = useCallback((product, quantity = 1) => {
+  const addItem = useCallback((product, quantity = 1, variant = null) => {
+    const variant_id = variant?.id ?? null
+
     setItems(prev => {
-      const existing = prev.find(i => i.product_id === product.id)
+      const existing = prev.find(i => i.product_id === product.id && i.variant_id === variant_id)
       if (existing) {
         return prev.map(i =>
-          i.product_id === product.id
+          i.product_id === product.id && i.variant_id === variant_id
             ? { ...i, quantity: i.quantity + quantity }
             : i
         )
       }
       return [...prev, {
-        product_id:   product.id,
-        product_name: product.name,
-        price:        parseFloat(product.price),
-        image_url:    product.image_url,
+        product_id:    product.id,
+        product_name:  product.name,
+        variant_id,
+        variant_label: variantLabel(variant),
+        price:         parseFloat(variant?.price ?? product.price),
+        image_url:     variant?.image_url || product.image_url,
         quantity,
       }]
     })
+
+    const price = parseFloat(variant?.price ?? product.price) || 0
+    trackEvent('AddToCart', {
+      customData: {
+        content_ids:   [variant_id ? `${product.id}-${variant_id}` : String(product.id)],
+        content_type:  'product',
+        content_name:  product.name,
+        currency:      'BDT',
+        value:         price * quantity,
+        contents:      [{ id: String(product.id), quantity }],
+      },
+    })
   }, [])
 
-  const removeItem = useCallback((product_id) => {
-    setItems(prev => prev.filter(i => i.product_id !== product_id))
+  const removeItem = useCallback((product_id, variant_id = null) => {
+    setItems(prev => prev.filter(i => !(i.product_id === product_id && i.variant_id === variant_id)))
   }, [])
 
   const clearCart = useCallback(() => setItems([]), [])

@@ -7,6 +7,9 @@ import {
   Loader2, SlidersHorizontal, ChevronLeft, ChevronRight,
   X, Search, Check, LayoutGrid, List,
 } from 'lucide-react'
+import {
+  Select, SelectTrigger, SelectContent, SelectItem, SelectValue,
+} from '@/components/ui/select'
 
 const PAGE_SIZE = 16
 
@@ -149,13 +152,14 @@ export default function Shop() {
 
         {/* Sort + view controls */}
         <div className="flex items-center gap-2 shrink-0">
-          <select
-            value={sort}
-            onChange={e => setParam('sort', e.target.value)}
-            className="h-9 rounded-lg border border-border bg-background px-2.5 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring hidden sm:block"
-          >
-            {SORT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+          <Select value={sort} onValueChange={v => setParam('sort', v)}>
+            <SelectTrigger className="hidden h-9 w-auto gap-2 rounded-lg text-sm sm:flex">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              {SORT_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
 
           <button
             onClick={() => { setFilterOpen(o => !o); setLocalMin(minPrice); setLocalMax(maxPrice) }}

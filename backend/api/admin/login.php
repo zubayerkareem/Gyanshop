@@ -12,7 +12,7 @@ if (empty($body['username']) || empty($body['password'])) {
 }
 
 $db   = get_db();
-$stmt = $db->prepare('SELECT id, password_hash FROM admins WHERE username = ? LIMIT 1');
+$stmt = $db->prepare('SELECT id, password_hash, role FROM admins WHERE username = ? LIMIT 1');
 $stmt->execute([$body['username']]);
 $admin = $stmt->fetch();
 
@@ -30,4 +30,5 @@ $expires_at = date('Y-m-d\TH:i:s\Z', time() + SESSION_TTL);
 json_response([
     'token'      => $token,
     'expires_at' => $expires_at,
+    'role'       => $admin['role'],
 ]);

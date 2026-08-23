@@ -25,12 +25,24 @@ export const api = {
   getProduct:    (id)     => request(`/api/products?id=${id}`),
   createOrder:   (body)   => request('/api/orders', { method: 'POST', body: JSON.stringify(body) }),
   getPixelId:    ()       => request('/api/public/pixel'),
+  trackEvent:    (body)   => request('/api/public/track', { method: 'POST', body: JSON.stringify(body) }),
+  getShipping:   ()       => fetch(`${BASE}/api/public/shipping`).then(r => r.json()),
+  getRecentSales: ()      => fetch(`${BASE}/api/public/recent-sales`).then(r => r.json()),
+  validateCoupon: (body)  => request('/api/public/coupon-validate', { method: 'POST', body: JSON.stringify(body) }),
+  getOrderStatus: (orderId, phone) =>
+    fetch(`${BASE}/api/public/order-status?order_id=${encodeURIComponent(orderId)}&phone=${encodeURIComponent(phone)}`)
+      .then(async r => {
+        if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(b.error || 'অর্ডার পাওয়া যায়নি') }
+        return r.json()
+      }),
 
   // ── Admin ───────────────────────────────────────────────
   login:         (body)   => request('/api/admin/login',    { method: 'POST', body: JSON.stringify(body) }),
   getOrders:         ()           => request('/api/admin/orders'),
   deleteOrder:       (id)         => request(`/api/admin/orders?id=${id}`, { method: 'DELETE' }),
   updateOrderStatus: (id, status) => request(`/api/admin/orders?id=${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  updateOrder:       (id, body)   => request(`/api/admin/orders?id=${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  sendToCourier:     (orderIds)   => request('/api/admin/courier', { method: 'POST', body: JSON.stringify({ order_ids: orderIds }) }),
   addProduct:    (body)   => request('/api/admin/products', { method: 'POST', body: JSON.stringify(body) }),
   updateProduct: (id, body) => request(`/api/admin/products?id=${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteProduct: (id)     => request(`/api/admin/products?id=${id}`, { method: 'DELETE' }),
@@ -59,6 +71,12 @@ export const api = {
   adminAddCategory:      (body)     => request('/api/admin/categories', { method: 'POST', body: JSON.stringify(body) }),
   adminUpdateCategory:   (id, body) => request(`/api/admin/categories?id=${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   adminDeleteCategory:   (id)       => request(`/api/admin/categories?id=${id}`, { method: 'DELETE' }),
+
+  // Coupons admin
+  adminGetCoupons:    ()         => request('/api/admin/coupons'),
+  adminAddCoupon:     (body)     => request('/api/admin/coupons', { method: 'POST', body: JSON.stringify(body) }),
+  adminUpdateCoupon:  (id, body) => request(`/api/admin/coupons?id=${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  adminDeleteCoupon:  (id)       => request(`/api/admin/coupons?id=${id}`, { method: 'DELETE' }),
 
   // Customers admin
   adminGetCustomers: () => request('/api/admin/customers'),

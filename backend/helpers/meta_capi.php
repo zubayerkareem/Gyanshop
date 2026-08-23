@@ -20,7 +20,41 @@ function hash_user_data(string $value): string {
     return hash('sha256', strtolower(trim($value)));
 }
 
-function send_capi_purchase_event(array $order, array $items): void {
+// ── Shared user_data builder: IP/UA/fbp/fbc + optional hashed em/ph ──
+function build_capi_user_data(array $extra = []): array {
+    $user_data = [
+        'client_ip_address' => $_SERVER['REMOTE_ADDR'] ?? '',
+        'client_user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
+    ];
+
+    if (!empty($_COOKIE['_fbp'])) {
+        $user_data['fbp'] = $_COOKIE['_fbp'];
+    }
+    if (!empty($_COOKIE['_fbc'])) {
+        $user_data['fbc'] = $_COOKIE['_fbc'];
+    }
+
+    if (!empty($extra['email'])) {
+        $user_data['em'] = [hash_user_data($extra['email'])];
+    }
+    if (!empty($extra['phone'])) {
+        $user_data['ph'] = [hash_user_data($extra['phone'])];
+    }
+
+    return $user_data;
+}
+
+// ── Generic CAPI event sender — used for PageView/ViewContent/AddToCart/
+//    InitiateCheckout (client-initiated, via api/public/track.php) and
+//    Purchase (server-initiated, via api/orders.php). Never throws —
+//    failures are logged, never surfaced to the caller. ──
+function send_capi_event(
+    string $event_name,
+    string $event_id,
+    array $custom_data = [],
+    array $user_data_extra = [],
+    ?string $event_source_url = null
+): void {
     try {
         $cfg = get_capi_settings();
 
@@ -35,38 +69,18 @@ function send_capi_purchase_event(array $order, array $items): void {
             return;
         }
 
-        $user_data = [
-            'client_ip_address' => $_SERVER['REMOTE_ADDR'] ?? '',
-            'client_user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
-        ];
-
-        if (!empty($order['customer_email'])) {
-            $user_data['em'] = [hash_user_data($order['customer_email'])];
-        }
-        if (!empty($order['customer_phone'])) {
-            $user_data['ph'] = [hash_user_data($order['customer_phone'])];
-        }
-
-        $contents = array_map(fn($it) => [
-            'id'         => (string) $it['product_id'],
-            'quantity'   => (int)    $it['quantity'],
-            'item_price' => (float)  $it['price'],
-        ], $items);
-
         $event = [
-            'event_name'       => 'Purchase',
+            'event_name'       => $event_name,
             'event_time'       => time(),
-            'event_id'         => $order['event_id'],
+            'event_id'         => $event_id,
             'action_source'    => 'website',
-            'event_source_url' => SITE_URL,
-            'user_data'        => $user_data,
-            'custom_data'      => [
-                'currency'     => 'BDT',
-                'value'        => (float) $order['total'],
-                'contents'     => $contents,
-                'content_type' => 'product',
-            ],
+            'event_source_url' => $event_source_url ?? (defined('SITE_URL') ? SITE_URL : ''),
+            'user_data'        => build_capi_user_data($user_data_extra),
         ];
+
+        if (!empty($custom_data)) {
+            $event['custom_data'] = $custom_data;
+        }
 
         $payload = ['data' => [$event]];
 
@@ -88,12 +102,12 @@ function send_capi_purchase_event(array $order, array $items): void {
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT        => 5,
         ]);
-        $response = curl_exec($ch);
+        $response  = curl_exec($ch);
         $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
 
         if ($http_code < 200 || $http_code >= 300) {
-            throw new RuntimeException("CAPI HTTP {$http_code}: {$response}");
+            throw new RuntimeException("CAPI HTTP {$http_code} ({$event_name}): {$response}");
         }
     } catch (Throwable $e) {
         $log_file = defined('CAPI_LOG_FILE') ? CAPI_LOG_FILE : __DIR__ . '/../logs/capi_errors.log';
@@ -107,4 +121,28 @@ function send_capi_purchase_event(array $order, array $items): void {
             FILE_APPEND | LOCK_EX
         );
     }
+}
+
+// ── Purchase is server-authoritative: always triggered from orders.php
+//    right after a real order is inserted, never from client input. ──
+function send_capi_purchase_event(array $order, array $items): void {
+    $contents = array_map(fn($it) => [
+        'id'         => (string) $it['product_id'],
+        'quantity'   => (int)    $it['quantity'],
+        'item_price' => (float)  $it['price'],
+    ], $items);
+
+    $custom_data = [
+        'currency'     => 'BDT',
+        'value'        => (float) $order['total'],
+        'contents'     => $contents,
+        'content_type' => 'product',
+    ];
+
+    $user_data_extra = [
+        'email' => $order['customer_email'] ?? '',
+        'phone' => $order['customer_phone'] ?? '',
+    ];
+
+    send_capi_event('Purchase', $order['event_id'], $custom_data, $user_data_extra);
 }

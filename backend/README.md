@@ -97,22 +97,33 @@ UPDATE admins SET password_hash = '$2y$...' WHERE username = 'admin';
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/products` | List all products |
-| GET | `/api/products?id={id}` | Single product |
+| GET | `/api/products` | List products — supports `?category_id=`, `?in_stock=1`, `?min_price=`, `?max_price=`, `?sort=` |
+| GET | `/api/products?id={id}` | Single product (with category name) |
 | POST | `/api/orders` | Create order → fires Meta CAPI |
 | GET | `/api/public/pixel` | Returns `{pixel_id}` for browser Pixel |
+| GET | `/api/public/categories` | List categories |
+| GET | `/api/public/footer` | Footer content (from `settings`) |
+| GET | `/api/public/page?slug={slug}` | Single static page |
+| GET | `/api/public/blog` / `?slug={slug}` | Published blog posts / single post |
+| GET | `/api/public/sliders` | Active homepage sliders |
 
-### Admin (requires `Authorization: Bearer <token>`)
+### Admin (requires `Authorization: Bearer <token>`; `require_admin()` endpoints reject the `moderator` role)
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/admin/login` | Get bearer token |
+| POST | `/api/admin/login` | Get bearer token (returns `role` too) |
 | GET | `/api/admin/orders` | All orders + items |
-| DELETE | `/api/admin/orders?id={id}` | Delete order |
-| POST | `/api/admin/products` | Add product |
-| DELETE | `/api/admin/products?id={id}` | Delete product |
-| GET | `/api/admin/settings` | Get Meta CAPI settings |
-| POST | `/api/admin/settings` | Update Meta CAPI settings |
+| PATCH | `/api/admin/orders?id={id}` | Update order status |
+| DELETE | `/api/admin/orders?id={id}` | Delete order — **admin only** |
+| POST/PUT/DELETE | `/api/admin/products` | Add/update/delete product |
+| POST | `/api/admin/upload` | Upload an image (multipart `image` field) |
+| GET/POST | `/api/admin/settings` | Get/update Meta CAPI + footer settings |
+| GET/POST/PUT/DELETE | `/api/admin/categories` | Categories CRUD |
+| GET | `/api/admin/customers` | Customer list (derived from orders) |
+| GET/POST/DELETE | `/api/admin/pages` | Static pages CRUD |
+| GET/POST/PUT/DELETE | `/api/admin/blog` | Blog posts CRUD |
+| GET/POST/PUT/DELETE | `/api/admin/sliders` | Homepage sliders CRUD |
+| GET/POST/DELETE | `/api/admin/moderators` | Moderator accounts CRUD — **admin only** |
 
 ### Auth token
 

@@ -1,3 +1,15 @@
 config.php
 logs/
 *.log
+data_export.sql
+
+# Track the current dev image files; new admin-panel uploads land on the
+# live server directly, not here — commit new local ones deliberately.
+uploads/*
+!uploads/.htaccess
+!uploads/*.jpg
+!uploads/*.jpeg
+!uploads/*.png
+!uploads/*.webp
+!uploads/*.avif
+!uploads/*.gif

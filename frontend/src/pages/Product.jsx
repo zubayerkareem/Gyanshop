@@ -2,11 +2,12 @@ import { useEffect, useState, useRef, useCallback } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { useCart } from '@/context/CartContext'
+import { useWishlist } from '@/context/WishlistContext'
 import { formatPrice } from '@/lib/utils'
 import {
   Loader2, ShoppingBag, Star, ChevronDown, ChevronUp,
   ChevronLeft, ChevronRight, Truck, RefreshCw, ShieldCheck,
-  Headphones, Check, ArrowRight,
+  Headphones, Check, ArrowRight, X, ZoomIn, Zap, Heart,
 } from 'lucide-react'
 
 // ── Static placeholders ───────────────────────────────────
@@ -49,6 +50,225 @@ const FAQS = [
   { q: 'সাইজ সঠিক না হলে?',             a: 'সাইজ ভুল হলে বিনামূল্যে এক্সচেঞ্জ করে দেওয়া হবে — কোনো ঝামেলা নেই।' },
   { q: 'কতদিন টেকসই থাকবে?',           a: 'সঠিক যত্নে কমপক্ষে ২-৩ বছর ভালো থাকে। ফেড-প্রুফ ও এন্টি-শ্রিংক ফ্যাব্রিক।' },
 ]
+
+// ── USP icon map ─────────────────────────────────────────
+const USP_ICON_MAP = {
+  truck:      Truck,
+  shield:     ShieldCheck,
+  refresh:    RefreshCw,
+  zap:        Zap,
+  check:      Check,
+  star:       Star,
+  headphones: Headphones,
+  arrow:      ArrowRight,
+}
+
+// ── Product Gallery ───────────────────────────────────────
+function ProductGallery({ images, productName, focusImage }) {
+  const [active, setActive]     = useState(0)
+  const [lightbox, setLightbox] = useState(false)
+  const sliderRef = useRef(null)
+
+  useEffect(() => {
+    if (!focusImage) return
+    const idx = images.indexOf(focusImage)
+    if (idx >= 0) setActive(idx)
+  }, [focusImage, images])
+
+  useEffect(() => {
+    if (!lightbox) return
+    function onKey(e) {
+      if (e.key === 'ArrowLeft')  setActive(a => (a - 1 + images.length) % images.length)
+      if (e.key === 'ArrowRight') setActive(a => (a + 1) % images.length)
+      if (e.key === 'Escape')     setLightbox(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [lightbox, images.length])
+
+  function goTo(i) {
+    setActive(i)
+    if (sliderRef.current) {
+      sliderRef.current.scrollTo({ left: i * sliderRef.current.clientWidth, behavior: 'smooth' })
+    }
+  }
+
+  function handleScroll() {
+    if (!sliderRef.current) return
+    setActive(Math.round(sliderRef.current.scrollLeft / sliderRef.current.clientWidth))
+  }
+
+  if (images.length === 0) {
+    return (
+      <div className="flex aspect-square items-center justify-center rounded-xl border border-border bg-muted">
+        <ShoppingBag className="h-20 w-20 text-muted-foreground/20" />
+      </div>
+    )
+  }
+
+  return (
+    <>
+      {/* ── Mobile: scroll-snap slider ──── */}
+      <div className="lg:hidden">
+        <div
+          ref={sliderRef}
+          onScroll={handleScroll}
+          className="no-scrollbar flex overflow-x-auto rounded-xl"
+          style={{ scrollSnapType: 'x mandatory', WebkitOverflowScrolling: 'touch' }}
+        >
+          {images.map((img, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => setLightbox(true)}
+              className="aspect-square w-full shrink-0 overflow-hidden bg-muted"
+              style={{ scrollSnapAlign: 'start' }}
+            >
+              <img src={img} alt={`${productName} ${i + 1}`} className="h-full w-full object-cover" />
+            </button>
+          ))}
+        </div>
+        {images.length > 1 && (
+          <div className="mt-3 flex justify-center gap-1.5">
+            {images.map((_, i) => (
+              <button key={i} onClick={() => goTo(i)}
+                className={`h-1.5 rounded-full transition-all duration-300 ${i === active ? 'w-5 bg-primary' : 'w-1.5 bg-border'}`} />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ── Desktop: vertical thumbs + main ── */}
+      <div className="hidden lg:flex gap-3">
+        {images.length > 1 && (
+          <div className="flex w-[72px] shrink-0 flex-col gap-2 overflow-y-auto no-scrollbar" style={{ maxHeight: 480 }}>
+            {images.map((img, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => setActive(i)}
+                className={`aspect-square w-full shrink-0 overflow-hidden rounded-lg border-2 transition-all ${
+                  active === i
+                    ? 'border-primary ring-2 ring-primary/20'
+                    : 'border-border opacity-55 hover:opacity-100 hover:border-primary/50'
+                }`}
+              >
+                <img src={img} alt="" className="h-full w-full object-cover" />
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div
+          className="group relative flex-1 cursor-zoom-in overflow-hidden rounded-xl border border-border bg-muted"
+          style={{ aspectRatio: '1/1' }}
+          onClick={() => setLightbox(true)}
+        >
+          <img
+            key={active}
+            src={images[active]}
+            alt={productName}
+            className="h-full w-full object-cover"
+          />
+
+          {images.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={e => { e.stopPropagation(); setActive(a => Math.max(0, a - 1)) }}
+                disabled={active === 0}
+                className="absolute left-3 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full border border-border bg-background/90 shadow-sm transition-colors hover:border-primary hover:text-primary disabled:pointer-events-none disabled:opacity-0"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={e => { e.stopPropagation(); setActive(a => Math.min(images.length - 1, a + 1)) }}
+                disabled={active === images.length - 1}
+                className="absolute right-3 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full border border-border bg-background/90 shadow-sm transition-colors hover:border-primary hover:text-primary disabled:pointer-events-none disabled:opacity-0"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </>
+          )}
+
+          <div className="absolute bottom-3 right-3 flex items-center gap-1.5">
+            {images.length > 1 && (
+              <span className="rounded-full bg-black/50 px-2.5 py-0.5 text-xs font-medium text-white backdrop-blur-sm">
+                {active + 1}/{images.length}
+              </span>
+            )}
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black/40 text-white opacity-0 transition-opacity group-hover:opacity-100">
+              <ZoomIn className="h-3.5 w-3.5" />
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Lightbox ───────────────────────── */}
+      {lightbox && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/95"
+          onClick={() => setLightbox(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightbox(false)}
+            className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
+          >
+            <X className="h-5 w-5" />
+          </button>
+
+          <div
+            className="relative flex w-full max-w-5xl items-center justify-center px-14"
+            onClick={e => e.stopPropagation()}
+          >
+            <img
+              src={images[active]}
+              alt={productName}
+              className="max-h-[78vh] w-auto max-w-full rounded-lg object-contain shadow-2xl"
+            />
+            {images.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setActive(a => (a - 1 + images.length) % images.length)}
+                  className="absolute left-0 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/25"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActive(a => (a + 1) % images.length)}
+                  className="absolute right-0 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/25"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              </>
+            )}
+          </div>
+
+          {images.length > 1 && (
+            <div className="mt-4 flex gap-2 overflow-x-auto no-scrollbar px-4" onClick={e => e.stopPropagation()}>
+              {images.map((img, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setActive(i)}
+                  className={`h-14 w-14 shrink-0 overflow-hidden rounded border-2 transition-all ${
+                    i === active ? 'border-white scale-110' : 'border-white/25 opacity-55 hover:opacity-100'
+                  }`}
+                >
+                  <img src={img} alt="" className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
 
 // ── Sub-components ────────────────────────────────────────
 function Stars({ n = 5 }) {
@@ -223,18 +443,20 @@ export default function Product() {
   const { id }      = useParams()
   const navigate    = useNavigate()
   const { addItem } = useCart()
+  const { isInWishlist, toggleItem } = useWishlist()
 
   const [product, setProduct]     = useState(null)
   const [allProducts, setAllProducts] = useState([])
   const [loading, setLoading]     = useState(true)
   const [error, setError]       = useState(null)
-  const [qty, setQty]           = useState(1)
-  const [thumb, setThumb]       = useState(0)
-  const [added, setAdded]       = useState(false)
-  const [showMore, setShowMore] = useState(false)
+  const [qty, setQty]             = useState(1)
+  const [added, setAdded]         = useState(false)
+  const [showMore, setShowMore]   = useState(false)
+  const [videoPlaying, setVideoPlaying] = useState(false)
+  const [selectedOptions, setSelectedOptions] = useState({})
 
   useEffect(() => {
-    setLoading(true); setThumb(0); setShowMore(false)
+    setLoading(true); setShowMore(false); setVideoPlaying(false); setSelectedOptions({})
     Promise.all([api.getProduct(id), api.getProducts()])
       .then(([p, all]) => { setProduct(p); setAllProducts(all) })
       .catch(e => setError(e.message))
@@ -242,10 +464,14 @@ export default function Product() {
   }, [id])
 
   function handleAdd() {
-    addItem(product, qty); setAdded(true)
+    if (needsSelection) return
+    addItem(product, qty, selectedVariant); setAdded(true)
     setTimeout(() => setAdded(false), 2200)
   }
-  function handleBuy() { addItem(product, qty); navigate('/checkout') }
+  function handleBuy() {
+    if (needsSelection) return
+    addItem(product, qty, selectedVariant); navigate('/checkout')
+  }
 
   if (loading) return (
     <div className="flex justify-center py-32">
@@ -258,14 +484,32 @@ export default function Product() {
     </div>
   )
 
-  const inStock   = product.stock > 0
-  const images    = product.image_url ? [product.image_url, product.image_url, product.image_url, product.image_url] : []
+  let options = []
+  try { options = JSON.parse(product.options || '[]') } catch {}
+  const variants     = product.variants || []
+  const hasOptions   = options.length > 0
+  const allSelected  = hasOptions && options.every(opt => selectedOptions[opt.name])
+  const selectedVariant = allSelected
+    ? variants.find(v => options.every((opt, idx) => v[`option${idx + 1}`] === selectedOptions[opt.name]))
+    : null
+  const needsSelection = hasOptions && !selectedVariant
+
+  const displayPrice = selectedVariant ? selectedVariant.price : product.price
+  const displayStock = selectedVariant ? selectedVariant.stock : product.stock
+  const inStock = displayStock > 0
+  const wished  = isInWishlist(product.id)
+  let galleryExtras = []
+  try { galleryExtras = JSON.parse(product.gallery_images || '[]') } catch {}
+  const images = [...(product.image_url ? [product.image_url] : []), ...galleryExtras].filter(Boolean)
 
   // Cross-sells: use admin-selected IDs, else fallback to first 2 other products
   const csIds      = product.cross_sell_ids ? product.cross_sell_ids.split(',').map(Number).filter(Boolean) : []
   const crossSells = csIds.length > 0
     ? allProducts.filter(p => csIds.includes(Number(p.id))).slice(0, 2)
     : allProducts.filter(p => Number(p.id) !== Number(product.id)).slice(0, 2)
+  let usps = []
+  try { usps = JSON.parse(product.usp || '[]') } catch {}
+
   const desc      = product.description || ''
   const shortDesc = desc.length > 160 ? desc.slice(0, 160) + '…' : desc
   const videoUrl  = product.video_url || null
@@ -278,8 +522,9 @@ export default function Product() {
     if (ytShort) return `https://www.youtube.com/embed/${ytShort[1]}?autoplay=1&rel=0`
     return url // direct video file
   }
-  const embedUrl = getEmbedUrl(videoUrl)
+  const embedUrl  = getEmbedUrl(videoUrl)
   const isYoutube = embedUrl && embedUrl.includes('youtube.com/embed')
+  const ytId      = isYoutube ? (embedUrl.match(/embed\/([^?]+)/)?.[1] ?? null) : null
 
   return (
     <div className="pb-24 sm:pb-0">
@@ -300,28 +545,8 @@ export default function Product() {
         <div className="grid gap-8 lg:grid-cols-[1fr_1fr] lg:gap-12">
 
           {/* ── Gallery ── */}
-          <div className="lg:sticky lg:top-20 lg:self-start flex flex-col gap-2.5">
-            {/* Main display: image or video */}
-            <div className="overflow-hidden rounded-xl border border-border bg-muted aspect-square">
-              {images.length > 0
-                ? <img src={images[thumb]} alt={product.name} className="h-full w-full object-cover" />
-                : <div className="flex h-full items-center justify-center"><ShoppingBag className="h-20 w-20 text-muted-foreground/20" /></div>
-              }
-            </div>
-
-            {/* Thumbnail strip — images only */}
-            {images.length > 1 && (
-              <div className="grid grid-cols-4 gap-2">
-                {images.map((img, i) => (
-                  <button
-                    key={i} onClick={() => setThumb(i)}
-                    className={`overflow-hidden rounded-lg border-2 aspect-square transition-all ${thumb === i ? 'border-primary scale-95' : 'border-border hover:border-primary/50'}`}
-                  >
-                    <img src={img} alt="" className="h-full w-full object-cover" />
-                  </button>
-                ))}
-              </div>
-            )}
+          <div className="lg:sticky lg:top-20 lg:self-start">
+            <ProductGallery images={images} productName={product.name} focusImage={selectedVariant?.image_url} />
           </div>
 
           {/* ── Info panel ── */}
@@ -344,10 +569,46 @@ export default function Product() {
 
             {/* Price */}
             <div className="flex items-center gap-3">
-              <span className="text-3xl font-black text-primary">{formatPrice(product.price)}</span>
-              <span className="text-sm text-muted-foreground line-through">{formatPrice(Math.round(product.price * 1.25))}</span>
+              {hasOptions && !selectedVariant && (
+                <span className="text-sm font-semibold text-muted-foreground">থেকে</span>
+              )}
+              <span className="text-3xl font-black text-primary">{formatPrice(displayPrice)}</span>
+              <span className="text-sm text-muted-foreground line-through">{formatPrice(Math.round(displayPrice * 1.25))}</span>
               <span className="rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-bold text-white">২৫% সাশ্রয়</span>
             </div>
+
+            {/* Variant options */}
+            {hasOptions && (
+              <div className="flex flex-col gap-3">
+                {options.map(opt => (
+                  <div key={opt.name} className="space-y-1.5">
+                    <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{opt.name}</span>
+                    <div className="flex flex-wrap gap-2">
+                      {opt.values.map(val => {
+                        const active = selectedOptions[opt.name] === val
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => setSelectedOptions(prev => ({ ...prev, [opt.name]: val }))}
+                            className={`rounded-full border px-4 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none ${
+                              active
+                                ? 'border-primary bg-primary text-white'
+                                : 'border-border text-foreground hover:border-primary hover:text-primary'
+                            }`}
+                          >
+                            {val}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
+                {needsSelection && (
+                  <p className="text-xs font-medium text-destructive">অর্ডার করার আগে একটি অপশন বাছাই করুন</p>
+                )}
+              </div>
+            )}
 
             {/* Short desc */}
             {desc && (
@@ -376,29 +637,54 @@ export default function Product() {
               <div className="flex items-center overflow-hidden rounded-md border border-border">
                 <button onClick={() => setQty(q => Math.max(1, q - 1))} className="px-3.5 py-2 text-base leading-none hover:bg-muted transition-colors focus-visible:outline-none">−</button>
                 <span className="min-w-[2.5rem] border-x border-border text-center text-sm font-bold py-2">{qty}</span>
-                <button onClick={() => setQty(q => Math.min(product.stock || 99, q + 1))} className="px-3.5 py-2 text-base leading-none hover:bg-muted transition-colors focus-visible:outline-none">+</button>
+                <button onClick={() => setQty(q => Math.min(displayStock || 99, q + 1))} className="px-3.5 py-2 text-base leading-none hover:bg-muted transition-colors focus-visible:outline-none">+</button>
               </div>
             </div>
 
+            {/* Wishlist */}
+            <button
+              type="button"
+              onClick={() => toggleItem(product)}
+              className="flex items-center justify-center gap-2 rounded-2xl border border-border py-2.5 text-sm font-semibold text-foreground transition-colors hover:border-primary hover:text-primary"
+            >
+              <Heart className={`h-4 w-4 ${wished ? 'fill-red-500 text-red-500' : ''}`} />
+              {wished ? 'পছন্দের তালিকায় আছে' : 'পছন্দের তালিকায় যোগ করুন'}
+            </button>
+
             {/* CTAs */}
             <div className="flex flex-col gap-2.5">
+              {/* Primary order CTA */}
+              <div className="relative w-full">
+                <span className="pointer-events-none absolute inset-0 rounded-2xl bg-primary" style={{ animation: 'pulse-ring 2s cubic-bezier(0.4,0,0.6,1) infinite' }} />
+                <button
+                  onClick={handleBuy} disabled={!inStock || needsSelection}
+                  className="btn-order-3d relative w-full overflow-hidden rounded-2xl bg-gradient-to-b from-red-500 to-primary py-0 text-white disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                >
+                  <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent" style={{ animation: 'shimmer 2.8s ease-in-out infinite' }} />
+                  <span className="relative flex flex-col items-center gap-0 py-4">
+                    <span className="flex items-center gap-2 text-[16px] font-black tracking-wide">
+                      <Zap className="h-5 w-5 fill-white" />
+                      এখনই অর্ডার করুন
+                    </span>
+                    <span className="text-[11px] font-medium text-white/75">ক্যাশ অন ডেলিভারি &nbsp;•&nbsp; ৭ দিনের রিটার্ন</span>
+                  </span>
+                </button>
+              </div>
+
+              {/* Secondary cart CTA */}
               <button
-                onClick={handleBuy} disabled={!inStock}
-                className="w-full rounded-md bg-primary py-4 text-[15px] font-black tracking-wide text-white transition-all hover:bg-destructive active:scale-[.98] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={handleAdd} disabled={!inStock || needsSelection}
+                className="w-full rounded-2xl border-2 border-primary py-3.5 text-sm font-bold text-primary transition-colors hover:bg-primary hover:text-white disabled:opacity-40 focus-visible:outline-none"
               >
-                এখনই অর্ডার করুন →
+                {added ? 'কার্টে যোগ হয়েছে ✓' : 'কার্টে যোগ করুন'}
               </button>
-              <button
-                onClick={handleAdd} disabled={!inStock}
-                className="w-full rounded-md border-2 border-primary py-3.5 text-sm font-bold text-primary transition-all hover:bg-primary hover:text-white active:scale-[.98] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {added ? 'কার্টে যোগ হয়েছে' : 'কার্টে যোগ করুন'}
-              </button>
+
+              {/* Social CTAs */}
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <a
                   href={`https://m.me/?text=${encodeURIComponent(`আমি এই পণ্যটি অর্ডার করতে চাই: ${product.name} — ${formatPrice(product.price)}`)}`}
                   target="_blank" rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-2 rounded-md px-3 py-3.5 text-sm font-bold text-white transition-all active:scale-[.98] focus-visible:outline-none"
+                  className="flex items-center justify-center gap-2 rounded-2xl px-3 py-3.5 text-sm font-bold text-white transition-opacity hover:opacity-90 focus-visible:outline-none"
                   style={{ background: '#0084ff' }}
                 >
                   <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="currentColor">
@@ -409,8 +695,8 @@ export default function Product() {
                 <a
                   href={`https://wa.me/?text=${encodeURIComponent(`আমি এই পণ্যটি অর্ডার করতে চাই: ${product.name} — ${formatPrice(product.price)}`)}`}
                   target="_blank" rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-2 rounded-md px-3 py-3.5 text-sm font-bold text-white transition-all active:scale-[.98] focus-visible:outline-none"
-                  style={{ background: '#1a6b5a' }}
+                  className="flex items-center justify-center gap-2 rounded-2xl px-3 py-3.5 text-sm font-bold text-white transition-opacity hover:opacity-90 focus-visible:outline-none"
+                  style={{ background: '#16a34a' }}
                 >
                   <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
@@ -421,9 +707,9 @@ export default function Product() {
             </div>
 
             {/* Urgency */}
-            {inStock && product.stock <= 20 && (
+            {inStock && displayStock <= 20 && (
               <p className="text-center text-xs font-semibold text-destructive animate-pulse">
-                মাত্র {product.stock} টি বাকি — দ্রুত অর্ডার করুন!
+                মাত্র {displayStock} টি বাকি — দ্রুত অর্ডার করুন!
               </p>
             )}
 
@@ -442,18 +728,65 @@ export default function Product() {
       </section>
 
       {/* ═══════════════════════════════════════
-          SECTION 2 — PRODUCT DESCRIPTION
-          (shown only if description exists)
+          SECTION 2a — SHORT DESCRIPTION (quote)
           ═══════════════════════════════════════ */}
-      {desc && (
-        <section className="border-y border-border py-10">
-          <div className="mx-auto max-w-5xl px-4">
-            <div className="mx-auto max-w-3xl">
-              <h2 className="mb-4 text-base font-bold text-foreground">পণ্যের বিবরণ</h2>
-              <div className="prose-sm text-sm text-muted-foreground leading-relaxed whitespace-pre-line">
-                {desc}
+      {product.short_description && (
+        <section className="border-b border-border bg-primary/[0.03] py-10">
+          <div className="mx-auto max-w-3xl px-6">
+            <blockquote className="relative">
+              {/* Opening quote mark */}
+              <span className="pointer-events-none absolute -top-2 -left-2 select-none font-serif text-[72px] leading-none text-primary/15">&ldquo;</span>
+              <p className="relative z-10 text-lg font-semibold italic leading-relaxed text-foreground sm:text-xl">
+                {product.short_description}
+              </p>
+              {/* Accent line */}
+              <div className="mt-5 flex items-center gap-3">
+                <span className="h-px flex-1 bg-border" />
+                <span className="h-2 w-2 rounded-full bg-primary" />
+                <span className="h-px flex-1 bg-border" />
               </div>
+            </blockquote>
+          </div>
+        </section>
+      )}
+
+      {/* ═══════════════════════════════════════
+          SECTION 2b — USP ICON LIST
+          ═══════════════════════════════════════ */}
+      {usps.length > 0 && (
+        <section className="border-b border-border py-10">
+          <div className="mx-auto max-w-5xl px-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {usps.map((item, i) => {
+                const Icon = USP_ICON_MAP[item.icon] || Check
+                return (
+                  <div key={i} className="flex items-center gap-3 rounded-2xl border border-border bg-background p-4 shadow-sm">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
+                      <Icon className="h-5 w-5 text-primary" />
+                    </div>
+                    <p className="text-sm font-semibold leading-snug text-foreground">{item.text}</p>
+                  </div>
+                )
+              })}
             </div>
+          </div>
+        </section>
+      )}
+
+      {/* ═══════════════════════════════════════
+          SECTION 2c — LONG DESCRIPTION
+          ═══════════════════════════════════════ */}
+      {product.long_description && (
+        <section className="border-b border-border py-12">
+          <div className="mx-auto max-w-3xl px-4">
+            <h2 className="mb-6 flex items-center gap-2.5 text-lg font-black text-foreground">
+              <span className="inline-block h-5 w-1 rounded-full bg-primary" />
+              বিস্তারিত বিবরণ
+            </h2>
+            <div
+              className="text-sm leading-loose text-foreground/80 [&_p]:mb-4 [&_h2]:mb-2 [&_h2]:mt-5 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-foreground [&_h3]:mb-1.5 [&_h3]:mt-4 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-foreground [&_ul]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mb-1.5 [&_strong]:font-semibold [&_em]:italic [&_a]:text-primary [&_a]:underline"
+              dangerouslySetInnerHTML={{ __html: product.long_description.replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br/>') }}
+            />
           </div>
         </section>
       )}
@@ -462,32 +795,116 @@ export default function Product() {
           SECTION 2b — PRODUCT VIDEO
           ═══════════════════════════════════════ */}
       {embedUrl && (
-        <section className="bg-foreground py-12">
+        <section className="border-y border-border py-14">
           <div className="mx-auto max-w-5xl px-4">
-            <div className="mb-6 flex flex-col items-center gap-1 text-center">
-              <p className="text-xs font-bold uppercase tracking-widest text-primary">পণ্যের ভিডিও</p>
-              <h2 className="text-lg font-black text-white">নিজেই দেখুন, তারপর সিদ্ধান্ত নিন</h2>
+
+            {/* Section heading */}
+            <div className="mb-8 flex flex-col items-center gap-2 text-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3.5 py-1 text-xs font-bold text-primary">
+                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                পণ্যের ভিডিও
+              </span>
+              <h2 className="text-xl font-black text-foreground">নিজেই দেখুন, তারপর সিদ্ধান্ত নিন</h2>
+              <p className="text-sm text-muted-foreground max-w-sm">পণ্যটি বাস্তবে কেমন — ভিডিওতে দেখুন এবং নিশ্চিত হয়ে অর্ডার করুন</p>
             </div>
-            <div className="mx-auto max-w-3xl overflow-hidden rounded-2xl shadow-2xl" style={{ aspectRatio: '16/9' }}>
-              {isYoutube ? (
-                <iframe
-                  src={embedUrl.replace('autoplay=1', 'autoplay=0')}
-                  title="Product video"
-                  className="h-full w-full"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
-              ) : (
-                <video src={embedUrl} controls className="h-full w-full object-cover" />
-              )}
-            </div>
-            <div className="mt-6 text-center">
-              <button
-                onClick={handleBuy} disabled={!inStock}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-10 py-4 text-sm font-black text-white hover:bg-destructive transition-colors disabled:opacity-40 focus-visible:outline-none"
+
+            {/* Video player */}
+            <div className="mx-auto max-w-3xl">
+              <div
+                className="relative overflow-hidden rounded-2xl bg-zinc-900 shadow-2xl"
+                style={{ aspectRatio: '16/9' }}
               >
-                এখনই অর্ডার করুন <ArrowRight className="h-4 w-4" />
-              </button>
+                {videoPlaying ? (
+                  /* Iframe only after user clicks play */
+                  isYoutube ? (
+                    <iframe
+                      src={`https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0`}
+                      title="Product video"
+                      className="h-full w-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  ) : (
+                    <video src={embedUrl} controls autoPlay className="h-full w-full object-cover" />
+                  )
+                ) : (
+                  /* Thumbnail + play overlay */
+                  <button
+                    type="button"
+                    onClick={() => setVideoPlaying(true)}
+                    className="group relative h-full w-full"
+                    aria-label="ভিডিও চালান"
+                  >
+                    {/* Thumbnail */}
+                    {ytId ? (
+                      <img
+                        src={`https://img.youtube.com/vi/${ytId}/maxresdefault.jpg`}
+                        alt="ভিডিও থাম্বনেইল"
+                        className="h-full w-full object-cover"
+                        onError={e => { e.currentTarget.src = `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` }}
+                      />
+                    ) : (
+                      <div className="h-full w-full bg-zinc-800" />
+                    )}
+
+                    {/* Gradient overlay */}
+                    <div className="absolute inset-0 bg-black/25 transition-colors duration-300 group-hover:bg-black/15" />
+
+                    {/* Play button */}
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <div className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-white shadow-[0_8px_32px_rgba(0,0,0,0.4)] transition-transform duration-200 group-hover:scale-110 group-active:scale-95">
+                        {/* CSS triangle play icon — no icon import needed */}
+                        <div
+                          className="ml-1.5"
+                          style={{ width: 0, height: 0, borderTop: '12px solid transparent', borderBottom: '12px solid transparent', borderLeft: '20px solid #ef4444' }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* YouTube badge bottom-right */}
+                    {isYoutube && (
+                      <div className="absolute bottom-4 right-4 flex items-center gap-1.5 rounded-lg bg-black/65 px-2.5 py-1.5 backdrop-blur-sm">
+                        <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="#ff0000">
+                          <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+                        </svg>
+                        <span className="text-[11px] font-semibold text-white">YouTube</span>
+                      </div>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {/* CTA */}
+              <div className="relative mt-7 w-full">
+                {/* Pulse ring behind button */}
+                <span
+                  className="pointer-events-none absolute inset-0 rounded-2xl bg-primary"
+                  style={{ animation: 'pulse-ring 2s cubic-bezier(0.4,0,0.6,1) infinite' }}
+                />
+
+                <button
+                  onClick={handleBuy}
+                  disabled={!inStock || needsSelection}
+                  className="btn-order-3d relative w-full overflow-hidden rounded-2xl bg-gradient-to-b from-red-500 to-primary py-0 text-white disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                >
+                  {/* Shimmer sweep */}
+                  <span
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent"
+                    style={{ animation: 'shimmer 2.8s ease-in-out infinite' }}
+                  />
+
+                  {/* Button content */}
+                  <span className="relative flex flex-col items-center gap-0 py-4">
+                    <span className="flex items-center gap-2 text-[16px] font-black tracking-wide">
+                      <Zap className="h-5 w-5 fill-white" />
+                      এখনই অর্ডার করুন
+                    </span>
+                    <span className="text-[11px] font-medium text-white/75">
+                      ক্যাশ অন ডেলিভারি &nbsp;•&nbsp; ৭ দিনের রিটার্ন গ্যারান্টি
+                    </span>
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -551,10 +968,14 @@ export default function Product() {
               <div className="flex justify-center"><Stars n={5} /></div>
               <p className="text-sm text-muted-foreground max-w-[220px]">আমাদের ক্রেতারাই আমাদের সেরা পরিচয়। তাদের বিশ্বাসই আমাদের শক্তি।</p>
               <button
-                onClick={handleBuy} disabled={!inStock}
-                className="w-full rounded-md bg-primary py-3 text-sm font-bold text-white hover:bg-destructive transition-colors disabled:opacity-40 focus-visible:outline-none"
+                onClick={handleBuy} disabled={!inStock || needsSelection}
+                className="btn-order-3d relative w-full overflow-hidden rounded-2xl bg-gradient-to-b from-red-500 to-primary py-0 text-white disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none"
               >
-                এখনই কিনুন
+                <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent" style={{ animation: 'shimmer 2.8s ease-in-out infinite' }} />
+                <span className="relative flex items-center justify-center gap-2 py-3.5 text-sm font-black">
+                  <Zap className="h-4 w-4 fill-white" />
+                  এখনই কিনুন
+                </span>
               </button>
             </div>
           </div>
@@ -616,8 +1037,9 @@ export default function Product() {
                   {/* CTA */}
                   <div className="px-4 pb-4">
                     <button
-                      onClick={() => { addItem(product, qty); addItem(p, 1) }}
-                      className="flex w-full items-center justify-between rounded-md bg-primary px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-destructive active:scale-[.98] focus-visible:outline-none"
+                      onClick={() => { if (needsSelection) return; addItem(product, qty, selectedVariant); addItem(p, 1); navigate('/checkout') }}
+                      disabled={!inStock || needsSelection}
+                      className="btn-order-3d flex w-full items-center justify-between rounded-2xl bg-gradient-to-b from-red-500 to-primary px-4 py-3 text-sm font-bold text-white focus-visible:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <span>হ্যাঁ! "{p.name}" ও নিতে চাই</span>
                       <span className="flex items-center gap-1.5 opacity-90">
@@ -643,14 +1065,21 @@ export default function Product() {
             {FAQS.map((f, i) => <FAQ key={i} q={f.q} a={f.a} />)}
           </div>
           {/* Final CTA after objections are handled */}
-          <div className="mt-8 text-center">
+          <div className="relative mt-8 w-full">
+            <span className="pointer-events-none absolute inset-0 rounded-2xl bg-primary" style={{ animation: 'pulse-ring 2s cubic-bezier(0.4,0,0.6,1) infinite' }} />
             <button
-              onClick={handleBuy} disabled={!inStock}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-10 py-4 text-sm font-black text-white hover:bg-destructive transition-colors disabled:opacity-40 focus-visible:outline-none"
+              onClick={handleBuy} disabled={!inStock || needsSelection}
+              className="btn-order-3d relative w-full overflow-hidden rounded-2xl bg-gradient-to-b from-red-500 to-primary py-0 text-white disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none"
             >
-              এখনই অর্ডার করুন <ArrowRight className="h-4 w-4" />
+              <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent" style={{ animation: 'shimmer 2.8s ease-in-out infinite' }} />
+              <span className="relative flex flex-col items-center gap-0 py-4">
+                <span className="flex items-center gap-2 text-[16px] font-black tracking-wide">
+                  <Zap className="h-5 w-5 fill-white" />
+                  এখনই অর্ডার করুন
+                </span>
+                <span className="text-[11px] font-medium text-white/75">ক্যাশ অন ডেলিভারি &nbsp;•&nbsp; ৭ দিনের রিটার্ন &nbsp;•&nbsp; ফ্রি শিপিং</span>
+              </span>
             </button>
-            <p className="mt-2 text-[11px] text-muted-foreground">ক্যাশ অন ডেলিভারি • ৭ দিনের রিটার্ন • ফ্রি শিপিং</p>
           </div>
         </div>
       </section>
@@ -660,16 +1089,19 @@ export default function Product() {
           ═══════════════════════════════════════ */}
       <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-background/95 backdrop-blur-sm px-4 py-3 flex gap-2.5 sm:hidden">
         <button
-          onClick={handleAdd} disabled={!inStock}
-          className="flex-1 rounded-md border-2 border-primary py-3 text-sm font-bold text-primary transition-colors disabled:opacity-40 focus-visible:outline-none"
+          onClick={handleAdd} disabled={!inStock || needsSelection}
+          className="flex-1 rounded-2xl border-2 border-primary py-3 text-sm font-bold text-primary transition-colors hover:bg-primary hover:text-white disabled:opacity-40 focus-visible:outline-none"
         >
-          {added ? 'যোগ হয়েছে' : 'কার্টে যোগ'}
+          {added ? 'যোগ হয়েছে ✓' : 'কার্টে যোগ'}
         </button>
         <button
-          onClick={handleBuy} disabled={!inStock}
-          className="flex-1 rounded-md bg-primary py-3 text-sm font-black text-white transition-colors disabled:opacity-40 focus-visible:outline-none"
+          onClick={handleBuy} disabled={!inStock || needsSelection}
+          className="btn-order-3d flex-1 rounded-2xl bg-gradient-to-b from-red-500 to-primary py-3 text-sm font-black text-white disabled:opacity-50 focus-visible:outline-none"
         >
-          অর্ডার করুন
+          <span className="flex items-center justify-center gap-1.5">
+            <Zap className="h-4 w-4 fill-white" />
+            অর্ডার করুন
+          </span>
         </button>
       </div>
 

@@ -6,7 +6,18 @@ require_auth();
 $db     = get_db();
 $method = strtoupper($_SERVER['REQUEST_METHOD']);
 
-$allowed_keys = ['meta_pixel_id', 'meta_access_token', 'meta_test_event_code', 'meta_capi_enabled'];
+$allowed_keys = [
+    'meta_pixel_id', 'meta_access_token', 'meta_test_event_code', 'meta_capi_enabled',
+    'footer_shop_name', 'footer_tagline', 'footer_address', 'footer_phone', 'footer_email',
+    'footer_facebook', 'footer_twitter', 'footer_instagram', 'footer_copyright',
+    'footer_links_info', 'footer_links_support', 'footer_links_policy',
+    'fraud_check_enabled', 'fraud_block_by_ip', 'fraud_block_by_device',
+    'fraud_block_by_phone', 'fraud_logic', 'fraud_window_hours',
+    'steadfast_api_key', 'steadfast_secret_key',
+    'delivery_charge_amount', 'free_delivery_threshold',
+    'sales_popup_enabled', 'sales_popup_template', 'sales_popup_interval_seconds',
+    'sales_popup_display_seconds', 'sales_popup_lookback_hours',
+];
 
 if ($method === 'GET') {
     $placeholders = implode(',', array_fill(0, count($allowed_keys), '?'));

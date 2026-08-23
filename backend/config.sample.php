@@ -4,9 +4,9 @@
 
 // ── Database ──────────────────────────────────────────────
 define('DB_HOST', 'localhost');
-define('DB_NAME', 'bengalse_shopuser');
-define('DB_USER', 'bengalse_789023ghjks');
-define('DB_PASS', 'HS)(q=ay=z$tU!6m');
+define('DB_NAME', 'myuser_shop');
+define('DB_USER', 'myuser_shopuser');
+define('DB_PASS', 'your-strong-db-password');
 define('DB_CHARSET', 'utf8mb4');
 
 // ── Session secret ───────────────────────────────────────

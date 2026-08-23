@@ -1,6 +1,6 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react'
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import RichEditor from '@/components/RichEditor'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { api } from '@/lib/api'
 import { formatPrice, formatDate } from '@/lib/utils'
@@ -21,12 +21,16 @@ import {
   DialogDescription, DialogFooter, DialogClose,
 } from '@/components/ui/dialog'
 import {
+  Select, SelectTrigger, SelectContent, SelectItem, SelectValue,
+} from '@/components/ui/select'
+import {
   LogOut, Trash2, Plus, Loader2, ChevronDown, ChevronUp, Package,
   ShoppingBag, Settings, Pencil, Upload, ImageIcon, LayoutTemplate,
   LayoutDashboard, ShoppingCart, TrendingUp, Users, DollarSign,
   Menu, X, ChevronRight, ArrowUpRight, Clock, LayoutGrid, FileText,
   Download, Search, Phone, Mail, MapPin, UserCog, Shield, KeyRound, Newspaper, Eye, EyeOff,
   SlidersHorizontal, Play, Link2, MoveUp, MoveDown,
+  Truck, ShieldCheck, RefreshCw, Zap, Check, Star, Headphones, ArrowRight, Ticket, Bell,
 } from 'lucide-react'
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
@@ -57,13 +61,14 @@ function PaginationBar({ page, totalPages, total, pageSize, onPage, onPageSize }
     <div className="flex items-center justify-between gap-3 flex-wrap border-t border-border px-3 py-2.5 text-xs text-muted-foreground">
       <div className="flex items-center gap-1.5">
         <span>প্রতি পেজে</span>
-        <select
-          value={pageSize}
-          onChange={e => { onPageSize(Number(e.target.value)); onPage(1) }}
-          className="rounded border border-border bg-background px-1.5 py-0.5 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-        >
-          {[10, 20, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}
-        </select>
+        <Select value={String(pageSize)} onValueChange={v => { onPageSize(Number(v)); onPage(1) }}>
+          <SelectTrigger className="h-6 w-auto gap-1 rounded border-border px-1.5 py-0.5 text-xs shadow-none focus:ring-1 focus:ring-offset-0 [&>svg]:h-3 [&>svg]:w-3">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="start">
+            {[10, 20, 50, 100].map(n => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}
+          </SelectContent>
+        </Select>
         <span>· মোট {total}টি</span>
       </div>
       <div className="flex items-center gap-0.5">
@@ -77,16 +82,8 @@ function PaginationBar({ page, totalPages, total, pageSize, onPage, onPageSize }
   )
 }
 
-// ── Mock chart data ───────────────────────────────────────
-const REVENUE_DATA = [
-  { month: 'জানু', revenue: 42000, orders: 28 },
-  { month: 'ফেব্রু', revenue: 55000, orders: 36 },
-  { month: 'মার্চ', revenue: 49000, orders: 31 },
-  { month: 'এপ্রিল', revenue: 63000, orders: 45 },
-  { month: 'মে', revenue: 58000, orders: 40 },
-  { month: 'জুন', revenue: 74000, orders: 54 },
-  { month: 'জুলাই', revenue: 81000, orders: 60 },
-]
+// ── Month labels (Bangla) for revenue/order charts ────────
+const MONTH_LABELS_BN = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে']
 
 // ── Orders Tab ────────────────────────────────────────────
 function OrdersTab() {
@@ -94,7 +91,10 @@ function OrdersTab() {
   const [orders, setOrders]         = useState([])
   const [loading, setLoading]       = useState(true)
   const [error, setError]           = useState(null)
-  const [expanded, setExpanded]     = useState({})
+  const [viewingOrder, setViewingOrder]     = useState(null)
+  const [editForm, setEditForm]             = useState(null)
+  const [savingOrder, setSavingOrder]       = useState(false)
+  const [orderEditError, setOrderEditError] = useState(null)
   const [deleting, setDeleting]     = useState(null)
   const [confirmId, setConfirmId]   = useState(null)
   const [selected, setSelected]       = useState(new Set())
@@ -102,6 +102,9 @@ function OrdersTab() {
   const [bulkDeleting, setBulkDeleting] = useState(false)
   const [page, setPage]               = useState(1)
   const [pageSize, setPageSize]       = useState(20)
+  const [courierConfirm, setCourierConfirm] = useState(null) // array of order ids pending confirmation
+  const [sendingCourier, setSendingCourier] = useState(false)
+  const [courierResult, setCourierResult]   = useState(null)
 
   const fetchOrders = useCallback(() => {
     setLoading(true); setSelected(new Set()); setPage(1)
@@ -113,7 +116,27 @@ function OrdersTab() {
 
   useEffect(() => { fetchOrders() }, [fetchOrders])
 
-  function toggleExpand(id) { setExpanded(prev => ({ ...prev, [id]: !prev[id] })) }
+  function openView(order) {
+    setViewingOrder(order)
+    setEditForm({
+      customer_name:  order.customer_name  || '',
+      customer_phone: order.customer_phone || '',
+      customer_email: order.customer_email || '',
+      address:        order.address        || '',
+    })
+    setOrderEditError(null)
+  }
+
+  async function handleSaveOrder(e) {
+    e.preventDefault()
+    setSavingOrder(true); setOrderEditError(null)
+    try {
+      await api.updateOrder(viewingOrder.id, editForm)
+      setOrders(prev => prev.map(o => o.id === viewingOrder.id ? { ...o, ...editForm } : o))
+      setViewingOrder(null)
+    } catch (err) { setOrderEditError(err.message) }
+    finally { setSavingOrder(false) }
+  }
 
   function toggleSelect(id, e) {
     e.stopPropagation()
@@ -152,18 +175,37 @@ function OrdersTab() {
     finally { setBulkDeleting(false) }
   }
 
+  async function handleSendToCourier() {
+    const ids = courierConfirm || []
+    setCourierConfirm(null); setSendingCourier(true)
+    try {
+      const result = await api.sendToCourier(ids)
+      const applySent = o => {
+        const sent = result.success.find(s => s.order_id === o.id)
+        return sent
+          ? { ...o, status: 'courier', courier_tracking_code: sent.tracking_code, courier_consignment_id: sent.consignment_id }
+          : o
+      }
+      setOrders(prev => prev.map(applySent))
+      setViewingOrder(prev => prev && applySent(prev))
+      setCourierResult(result)
+      setSelected(new Set())
+    } catch (e) { setError(e.message) }
+    finally { setSendingCourier(false) }
+  }
+
   // Status config — value (API key), label (Bangla), colors
   const STATUS_MAP = {
-    pending:   { label: 'পেন্ডিং',          cls: 'bg-yellow-100 text-yellow-800 border-yellow-300'    },
-    confirmed: { label: 'কনফার্মড',          cls: 'bg-blue-100 text-blue-800 border-blue-300'          },
-    packing:   { label: 'প্যাকিং',           cls: 'bg-violet-100 text-violet-800 border-violet-300'    },
-    warehouse: { label: 'গুদামে আছে',        cls: 'bg-indigo-100 text-indigo-800 border-indigo-300'    },
-    courier:   { label: 'কুরিয়ারে পাঠানো', cls: 'bg-cyan-100 text-cyan-800 border-cyan-300'           },
-    delivered: { label: 'ডেলিভারড',          cls: 'bg-green-100 text-green-800 border-green-300'       },
-    cancelled: { label: 'বাতিল',             cls: 'bg-red-100 text-red-800 border-red-300'             },
-    refunded:  { label: 'রিফান্ড হয়েছে',    cls: 'bg-orange-100 text-orange-800 border-orange-300'    },
-    returned:  { label: 'ফেরত এসেছে',        cls: 'bg-slate-100 text-slate-700 border-slate-300'       },
-    fraud:     { label: 'ফ্রড',              cls: 'bg-rose-100 text-rose-900 border-rose-400'          },
+    pending:   { label: 'পেন্ডিং',          cls: 'bg-yellow-100 text-yellow-800 border-yellow-300', dot: 'bg-yellow-500' },
+    confirmed: { label: 'কনফার্মড',          cls: 'bg-blue-100 text-blue-800 border-blue-300',       dot: 'bg-blue-500'   },
+    packing:   { label: 'প্যাকিং',           cls: 'bg-violet-100 text-violet-800 border-violet-300', dot: 'bg-violet-500' },
+    warehouse: { label: 'গুদামে আছে',        cls: 'bg-indigo-100 text-indigo-800 border-indigo-300', dot: 'bg-indigo-500' },
+    courier:   { label: 'কুরিয়ারে পাঠানো', cls: 'bg-cyan-100 text-cyan-800 border-cyan-300',        dot: 'bg-cyan-500'   },
+    delivered: { label: 'ডেলিভারড',          cls: 'bg-green-100 text-green-800 border-green-300',    dot: 'bg-green-500'  },
+    cancelled: { label: 'বাতিল',             cls: 'bg-red-100 text-red-800 border-red-300',          dot: 'bg-red-500'    },
+    refunded:  { label: 'রিফান্ড হয়েছে',    cls: 'bg-orange-100 text-orange-800 border-orange-300', dot: 'bg-orange-500' },
+    returned:  { label: 'ফেরত এসেছে',        cls: 'bg-slate-100 text-slate-700 border-slate-300',    dot: 'bg-slate-500'  },
+    fraud:     { label: 'ফ্রড',              cls: 'bg-rose-100 text-rose-900 border-rose-400',       dot: 'bg-rose-600'   },
   }
 
   const [changingStatus, setChangingStatus] = useState(null)
@@ -194,6 +236,17 @@ function OrdersTab() {
           {selected.size > 0 && <span className="ml-2 font-semibold text-foreground">· {selected.size}টি নির্বাচিত</span>}
         </p>
         <div className="flex items-center gap-2">
+          {selected.size > 0 && (
+            <Button
+              variant="outline" size="sm"
+              disabled={sendingCourier}
+              onClick={() => setCourierConfirm([...selected])}
+              className="gap-2"
+            >
+              {sendingCourier ? <Loader2 className="h-4 w-4 animate-spin" /> : <Truck className="h-4 w-4" />}
+              {selected.size}টি স্টিডফাস্টে পাঠান
+            </Button>
+          )}
           {isAdmin && selected.size > 0 && (
             <Button
               variant="destructive" size="sm"
@@ -212,7 +265,7 @@ function OrdersTab() {
               onClick={() => downloadCsv(
                 orders.map(o => ({
                   ...o,
-                  items: (o.items || []).map(i => `${i.product_name}×${i.quantity}`).join('; '),
+                  items: (o.items || []).map(i => `${i.product_name}${i.variant_label ? ` (${i.variant_label})` : ''}×${i.quantity}`).join('; '),
                 })),
                 `orders-${new Date().toISOString().slice(0,10)}.csv`,
                 [
@@ -266,7 +319,7 @@ function OrdersTab() {
                 <React.Fragment key={order.id}>
                   <TableRow
                     className={`cursor-pointer transition-colors ${selected.has(order.id) ? 'bg-primary/5' : ''}`}
-                    onClick={() => toggleExpand(order.id)}
+                    onClick={() => openView(order)}
                   >
                     <TableCell className="px-3" onClick={e => e.stopPropagation()}>
                       <input
@@ -286,16 +339,24 @@ function OrdersTab() {
                           ? <span className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold bg-muted text-muted-foreground">
                               <Loader2 className="h-3 w-3 animate-spin" />
                             </span>
-                          : <select
-                              value={order.status}
-                              onChange={e => handleStatusChange(order.id, e.target.value)}
-                              className={`cursor-pointer appearance-none rounded-full border px-2.5 py-0.5 text-xs font-semibold pr-5 focus:outline-none transition-colors ${(STATUS_MAP[order.status] || STATUS_MAP.pending).cls}`}
-                              style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")`, backgroundRepeat: 'no-repeat', backgroundPosition: 'right 6px center' }}
-                            >
-                              {Object.entries(STATUS_MAP).map(([val, { label }]) => (
-                                <option key={val} value={val}>{label}</option>
-                              ))}
-                            </select>
+                          : <Select value={order.status} onValueChange={val => handleStatusChange(order.id, val)}>
+                              <SelectTrigger
+                                onClick={e => e.stopPropagation()}
+                                className={`h-auto w-auto gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold shadow-none focus:ring-1 focus:ring-offset-0 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:opacity-70 ${(STATUS_MAP[order.status] || STATUS_MAP.pending).cls}`}
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent onClick={e => e.stopPropagation()} align="start">
+                                {Object.entries(STATUS_MAP).map(([val, { label, dot }]) => (
+                                  <SelectItem key={val} value={val}>
+                                    <span className="flex items-center gap-2">
+                                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />
+                                      {label}
+                                    </span>
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
                         }
                       </div>
                     </TableCell>
@@ -304,10 +365,21 @@ function OrdersTab() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
-                        {expanded[order.id]
-                          ? <ChevronUp className="h-4 w-4 text-muted-foreground" />
-                          : <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                        }
+                        {order.courier_tracking_code ? (
+                          <span title={`স্টিডফাস্ট: ${order.courier_tracking_code}`}>
+                            <Truck className="h-4 w-4 text-cyan-600" />
+                          </span>
+                        ) : (
+                          <Button
+                            variant="ghost" size="icon"
+                            disabled={sendingCourier}
+                            onClick={e => { e.stopPropagation(); setCourierConfirm([order.id]) }}
+                            title="স্টিডফাস্টে পাঠান"
+                          >
+                            <Truck className="h-4 w-4 text-muted-foreground" />
+                          </Button>
+                        )}
+                        <Eye className="h-4 w-4 text-muted-foreground" />
                         {isAdmin && (
                           <Button
                             variant="ghost" size="icon"
@@ -321,25 +393,6 @@ function OrdersTab() {
                       </div>
                     </TableCell>
                   </TableRow>
-
-                  {expanded[order.id] && (
-                    <TableRow key={`${order.id}-detail`} className="bg-muted/30 hover:bg-muted/30">
-                      <TableCell colSpan={8} className="py-3 px-6">
-                        <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">অর্ডার আইটেম</p>
-                        <div className="space-y-1.5">
-                          {(order.items || []).map(item => (
-                            <div key={item.id} className="flex justify-between text-sm">
-                              <span>{item.product_name} × {item.quantity}</span>
-                              <span className="font-medium">{formatPrice(item.price * item.quantity)}</span>
-                            </div>
-                          ))}
-                        </div>
-                        {order.address && (
-                          <p className="mt-2 text-xs text-muted-foreground">{order.address}</p>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  )}
                 </React.Fragment>
               ))}
             </TableBody>
@@ -382,62 +435,170 @@ function OrdersTab() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
-  )
-}
 
-// ── Image upload field ────────────────────────────────────
-function ImageField({ value, onChange, uploading }) {
-  const ref = React.useRef(null)
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2">
-        <Button type="button" variant="outline" size="sm" className="gap-2"
-          disabled={uploading} onClick={() => ref.current?.click()}>
-          {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-          ছবি আপলোড করুন
-        </Button>
-        <input ref={ref} type="file" accept="image/*" className="hidden"
-          onChange={e => e.target.files[0] && onChange(e.target.files[0])} />
-      </div>
-      {value ? (
-        <img src={value} alt="preview" className="h-24 w-24 rounded-md object-cover border" />
-      ) : (
-        <div className="flex h-24 w-24 items-center justify-center rounded-md border bg-muted">
-          <ImageIcon className="h-8 w-8 text-muted-foreground/40" />
-        </div>
-      )}
-    </div>
+      {/* Send-to-courier confirmation */}
+      <Dialog open={!!courierConfirm} onOpenChange={open => !open && setCourierConfirm(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>স্টিডফাস্টে পাঠাবেন?</DialogTitle>
+            <DialogDescription>
+              নির্বাচিত {courierConfirm?.length || 0}টি অর্ডার স্টিডফাস্ট কুরিয়ারে কনসাইনমেন্ট হিসেবে তৈরি হবে।
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose asChild><Button variant="outline">বাতিল</Button></DialogClose>
+            <Button onClick={handleSendToCourier} className="gap-2">
+              <Truck className="h-4 w-4" /> হ্যাঁ, পাঠান
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Send-to-courier result */}
+      <Dialog open={!!courierResult} onOpenChange={open => !open && setCourierResult(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>স্টিডফাস্ট পাঠানোর ফলাফল</DialogTitle>
+            <DialogDescription>
+              সফল: {courierResult?.success?.length || 0} · ব্যর্থ: {courierResult?.failed?.length || 0} · আগেই পাঠানো হয়েছে: {courierResult?.skipped?.length || 0}
+            </DialogDescription>
+          </DialogHeader>
+          {courierResult?.failed?.length > 0 && (
+            <div className="space-y-1 max-h-48 overflow-y-auto rounded-md border border-destructive/30 bg-destructive/5 p-2.5 text-xs">
+              {courierResult.failed.map((f, i) => (
+                <div key={i}><span className="font-semibold">অর্ডার #{f.order_id}:</span> {f.reason}</div>
+              ))}
+            </div>
+          )}
+          <DialogFooter>
+            <DialogClose asChild><Button variant="outline">বন্ধ করুন</Button></DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Full order view / edit */}
+      <Dialog open={!!viewingOrder} onOpenChange={open => !open && setViewingOrder(null)}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          {viewingOrder && editForm && (
+            <>
+              <DialogHeader>
+                <DialogTitle>অর্ডার #{viewingOrder.id}</DialogTitle>
+                <DialogDescription className="flex items-center gap-2">
+                  {formatDate(viewingOrder.created_at)}
+                  <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${(STATUS_MAP[viewingOrder.status] || STATUS_MAP.pending).cls}`}>
+                    {(STATUS_MAP[viewingOrder.status] || STATUS_MAP.pending).label}
+                  </span>
+                </DialogDescription>
+              </DialogHeader>
+
+              {orderEditError && <Alert variant="destructive"><AlertDescription>{orderEditError}</AlertDescription></Alert>}
+
+              <form onSubmit={handleSaveOrder} className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label>গ্রাহকের নাম</Label>
+                    <Input
+                      value={editForm.customer_name}
+                      onChange={e => setEditForm(f => ({ ...f, customer_name: e.target.value }))}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>ফোন</Label>
+                    <Input
+                      value={editForm.customer_phone}
+                      onChange={e => setEditForm(f => ({ ...f, customer_phone: e.target.value }))}
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>ইমেইল</Label>
+                  <Input
+                    type="email"
+                    value={editForm.customer_email}
+                    onChange={e => setEditForm(f => ({ ...f, customer_email: e.target.value }))}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>ঠিকানা</Label>
+                  <Textarea
+                    rows={3}
+                    value={editForm.address}
+                    onChange={e => setEditForm(f => ({ ...f, address: e.target.value }))}
+                    required
+                  />
+                </div>
+
+                <div className="rounded-md border border-border p-3">
+                  {viewingOrder.courier_tracking_code ? (
+                    <div className="flex items-center gap-2 text-sm">
+                      <Truck className="h-4 w-4 text-cyan-600 shrink-0" />
+                      <span>স্টিডফাস্ট ট্র্যাকিং কোড: <span className="font-mono font-semibold">{viewingOrder.courier_tracking_code}</span></span>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button" variant="outline" size="sm" className="gap-2"
+                      disabled={sendingCourier}
+                      onClick={() => setCourierConfirm([viewingOrder.id])}
+                    >
+                      {sendingCourier ? <Loader2 className="h-4 w-4 animate-spin" /> : <Truck className="h-4 w-4" />}
+                      স্টিডফাস্টে পাঠান
+                    </Button>
+                  )}
+                </div>
+
+                <div>
+                  <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">অর্ডার আইটেম</p>
+                  <div className="space-y-1.5 rounded-md border border-border p-3">
+                    {(viewingOrder.items || []).map(item => (
+                      <div key={item.id} className="flex justify-between text-sm">
+                        <span>
+                          {item.product_name}
+                          {item.variant_label && <span className="text-muted-foreground"> ({item.variant_label})</span>}
+                          {' '}× {item.quantity}
+                        </span>
+                        <span className="font-medium">{formatPrice(item.price * item.quantity)}</span>
+                      </div>
+                    ))}
+                    <Separator className="my-1" />
+                    <div className="flex justify-between text-sm font-bold">
+                      <span>মোট</span>
+                      <span className="text-primary">{formatPrice(viewingOrder.total)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <DialogFooter>
+                  <DialogClose asChild><Button type="button" variant="outline">বাতিল</Button></DialogClose>
+                  <Button type="submit" disabled={savingOrder} className="gap-2">
+                    {savingOrder && <Loader2 className="h-4 w-4 animate-spin" />}
+                    সংরক্ষণ করুন
+                  </Button>
+                </DialogFooter>
+              </form>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 
 // ── Products Tab ──────────────────────────────────────────
 function ProductsTab() {
-  const { isAdmin }                     = useAuth()
-  const [products, setProducts]         = useState([])
-  const [loading, setLoading]           = useState(true)
-  const [error, setError]               = useState(null)
-  const [deleting, setDeleting]         = useState(null)
-  const [confirmId, setConfirmId]       = useState(null)
-  const [adding, setAdding]             = useState(false)
-  const [addError, setAddError]         = useState(null)
-  const [uploadingAdd, setUploadingAdd] = useState(false)
-  const [editingProduct, setEditingProduct] = useState(null)
-  const [saving, setSaving]             = useState(false)
-  const [editError, setEditError]       = useState(null)
-  const [uploadingEdit, setUploadingEdit]     = useState(false)
-  const [uploadingReview, setUploadingReview] = useState(false)
+  const { isAdmin }               = useAuth()
+  const navigate                  = useNavigate()
+  const [products, setProducts]   = useState([])
+  const [loading, setLoading]     = useState(true)
+  const [error, setError]         = useState(null)
+  const [deleting, setDeleting]   = useState(null)
+  const [confirmId, setConfirmId] = useState(null)
   const [selected, setSelected]         = useState(new Set())
   const [bulkConfirm, setBulkConfirm]   = useState(false)
   const [bulkDeleting, setBulkDeleting] = useState(false)
   const [page, setPage]                 = useState(1)
   const [pageSize, setPageSize]         = useState(20)
-
-  const [categories, setCategories] = useState([])
-
-  const emptyForm = { name: '', description: '', price: '', image_url: '', video_url: '', stock: '', category_id: '', cross_sell_ids: '', review_type: 'text', review_images: [] }
-  const [form, setForm]         = useState(emptyForm)
-  const [editForm, setEditForm] = useState(emptyForm)
 
   const fetchProducts = useCallback(() => {
     setLoading(true); setSelected(new Set()); setPage(1)
@@ -448,85 +609,6 @@ function ProductsTab() {
   }, [])
 
   useEffect(() => { fetchProducts() }, [fetchProducts])
-
-  useEffect(() => {
-    api.adminGetCategories().then(setCategories).catch(() => {})
-  }, [])
-
-  function handleFormChange(e) {
-    setForm(prev => ({ ...prev, [e.target.name]: e.target.value }))
-  }
-  function handleEditFormChange(e) {
-    setEditForm(prev => ({ ...prev, [e.target.name]: e.target.value }))
-  }
-
-  async function handleImageUpload(file, isEdit) {
-    isEdit ? setUploadingEdit(true) : setUploadingAdd(true)
-    try {
-      const { url } = await api.uploadImage(file)
-      isEdit
-        ? setEditForm(prev => ({ ...prev, image_url: url }))
-        : setForm(prev => ({ ...prev, image_url: url }))
-    } catch (err) {
-      isEdit ? setEditError(err.message) : setAddError(err.message)
-    } finally {
-      isEdit ? setUploadingEdit(false) : setUploadingAdd(false)
-    }
-  }
-
-  async function handleAdd(e) {
-    e.preventDefault()
-    setAddError(null)
-    setAdding(true)
-    try {
-      await api.addProduct({ ...form, price: parseFloat(form.price), stock: parseInt(form.stock || '0', 10) })
-      setForm(emptyForm)
-      fetchProducts()
-    } catch (err) {
-      setAddError(err.message)
-    } finally {
-      setAdding(false)
-    }
-  }
-
-  function openEdit(product) {
-    setEditError(null)
-    let reviewImages = []
-    try { reviewImages = JSON.parse(product.review_images || '[]') } catch {}
-    setEditForm({
-      name:           product.name,
-      description:    product.description || '',
-      price:          product.price,
-      image_url:      product.image_url || '',
-      video_url:      product.video_url || '',
-      stock:          product.stock,
-      category_id:    product.category_id || '',
-      cross_sell_ids: product.cross_sell_ids || '',
-      review_type:    product.review_type || 'text',
-      review_images:  Array.isArray(reviewImages) ? reviewImages : [],
-    })
-    setEditingProduct(product)
-  }
-
-  async function handleSaveEdit(e) {
-    e.preventDefault()
-    setEditError(null)
-    setSaving(true)
-    try {
-      await api.updateProduct(editingProduct.id, {
-        ...editForm,
-        price:         parseFloat(editForm.price),
-        stock:         parseInt(editForm.stock || '0', 10),
-        review_images: JSON.stringify(editForm.review_images || []),
-      })
-      setEditingProduct(null)
-      fetchProducts()
-    } catch (err) {
-      setEditError(err.message)
-    } finally {
-      setSaving(false)
-    }
-  }
 
   async function handleDelete() {
     if (!confirmId) return
@@ -579,67 +661,25 @@ function ProductsTab() {
     <>
       {error && <Alert variant="destructive" className="mb-4"><AlertDescription>{error}</AlertDescription></Alert>}
 
-      {/* Add product form — admin only */}
-      {isAdmin && <Card className="mb-6">
-        <CardHeader><CardTitle className="text-base">নতুন পণ্য যোগ করুন</CardTitle></CardHeader>
-        <CardContent>
-          {addError && <Alert variant="destructive" className="mb-4"><AlertDescription>{addError}</AlertDescription></Alert>}
-          <form onSubmit={handleAdd} className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>পণ্যের নাম *</Label>
-              <Input name="name" required value={form.name} onChange={handleFormChange} placeholder="পণ্যের নাম" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>মূল্য (টাকা) *</Label>
-              <Input name="price" type="number" min="0" step="0.01" required value={form.price} onChange={handleFormChange} placeholder="0.00" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>স্টক পরিমাণ</Label>
-              <Input name="stock" type="number" min="0" value={form.stock} onChange={handleFormChange} placeholder="0" />
-            </div>
-            <div className="space-y-1.5">
-              <Label>ক্যাটাগরি</Label>
-              <select name="category_id" value={form.category_id} onChange={handleFormChange}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring">
-                <option value="">— ক্যাটাগরি নেই —</option>
-                {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>পণ্যের ছবি</Label>
-              <ImageField value={form.image_url} uploading={uploadingAdd}
-                onChange={file => handleImageUpload(file, false)} />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label>ভিডিও URL <span className="text-muted-foreground font-normal">(YouTube / সরাসরি লিংক)</span></Label>
-              <Input name="video_url" value={form.video_url} onChange={handleFormChange} placeholder="https://youtube.com/watch?v=... অথবা https://..." />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label>বিবরণ</Label>
-              <Textarea name="description" value={form.description} onChange={handleFormChange} rows={4} placeholder="পণ্যের বিস্তারিত বিবরণ..." />
-            </div>
-            <div className="sm:col-span-2">
-              <Button type="submit" disabled={adding || uploadingAdd} className="gap-2">
-                {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                পণ্য যোগ করুন
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>}
-
-      {/* Product list toolbar */}
+      {/* Toolbar */}
       <div className="flex items-center justify-between mb-3 gap-3 flex-wrap">
         <p className="text-sm text-muted-foreground">
           মোট {products.length}টি পণ্য
           {selected.size > 0 && <span className="ml-2 font-semibold text-foreground">· {selected.size}টি নির্বাচিত</span>}
         </p>
-        {isAdmin && selected.size > 0 && (
-          <Button variant="destructive" size="sm" disabled={bulkDeleting} onClick={() => setBulkConfirm(true)} className="gap-2">
-            {bulkDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-            {selected.size}টি মুছুন
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {isAdmin && selected.size > 0 && (
+            <Button variant="destructive" size="sm" disabled={bulkDeleting} onClick={() => setBulkConfirm(true)} className="gap-2">
+              {bulkDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+              {selected.size}টি মুছুন
+            </Button>
+          )}
+          {isAdmin && (
+            <Button onClick={() => navigate('/admin/products/new')} className="gap-2">
+              <Plus className="h-4 w-4" />নতুন পণ্য যোগ করুন
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Product list */}
@@ -669,8 +709,12 @@ function ProductsTab() {
             </TableHeader>
             <TableBody>
               {prodPage.map(p => (
-                <TableRow key={p.id} className={selected.has(p.id) ? 'bg-primary/5' : ''}>
-                  <TableCell className="px-3">
+                <TableRow
+                  key={p.id}
+                  className={`cursor-pointer transition-colors ${selected.has(p.id) ? 'bg-primary/5' : ''}`}
+                  onClick={() => navigate(`/admin/products/${p.id}/edit`)}
+                >
+                  <TableCell className="px-3" onClick={e => e.stopPropagation()}>
                     <input
                       type="checkbox"
                       checked={selected.has(p.id)}
@@ -690,9 +734,9 @@ function ProductsTab() {
                   <TableCell>
                     <Badge variant={p.stock > 0 ? 'default' : 'destructive'}>{p.stock}</Badge>
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right" onClick={e => e.stopPropagation()}>
                     <div className="flex items-center justify-end gap-1">
-                      <Button variant="ghost" size="icon" onClick={() => openEdit(p)}>
+                      <Button variant="ghost" size="icon" onClick={() => navigate(`/admin/products/${p.id}/edit`)}>
                         <Pencil className="h-4 w-4" />
                       </Button>
                       {isAdmin && (
@@ -713,133 +757,6 @@ function ProductsTab() {
           />
         </div>
       )}
-
-      {/* Edit dialog */}
-      <Dialog open={!!editingProduct} onOpenChange={() => setEditingProduct(null)}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>পণ্য সম্পাদনা করুন</DialogTitle>
-          </DialogHeader>
-          {editError && <Alert variant="destructive"><AlertDescription>{editError}</AlertDescription></Alert>}
-          <form onSubmit={handleSaveEdit} className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>পণ্যের নাম *</Label>
-              <Input name="name" required value={editForm.name} onChange={handleEditFormChange} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>মূল্য (টাকা) *</Label>
-              <Input name="price" type="number" min="0" step="0.01" required value={editForm.price} onChange={handleEditFormChange} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>স্টক পরিমাণ</Label>
-              <Input name="stock" type="number" min="0" value={editForm.stock} onChange={handleEditFormChange} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>ক্যাটাগরি</Label>
-              <select name="category_id" value={editForm.category_id} onChange={handleEditFormChange}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring">
-                <option value="">— ক্যাটাগরি নেই —</option>
-                {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>পণ্যের ছবি</Label>
-              <ImageField value={editForm.image_url} uploading={uploadingEdit}
-                onChange={file => handleImageUpload(file, true)} />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label>ভিডিও URL <span className="text-muted-foreground font-normal">(YouTube / সরাসরি লিংক)</span></Label>
-              <Input name="video_url" value={editForm.video_url} onChange={handleEditFormChange} placeholder="https://youtube.com/watch?v=..." />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label>বিবরণ</Label>
-              <Textarea name="description" value={editForm.description} onChange={handleEditFormChange} rows={4} />
-            </div>
-            {/* Cross-sell selects */}
-            {(() => {
-              const ids = editForm.cross_sell_ids ? editForm.cross_sell_ids.split(',') : ['', '']
-              const cs1 = ids[0] || ''; const cs2 = ids[1] || ''
-              const setCs = (slot, val) => {
-                const next = slot === 0 ? [val, cs2] : [cs1, val]
-                setEditForm(prev => ({ ...prev, cross_sell_ids: next.filter(Boolean).join(',') }))
-              }
-              const opts = products.filter(p => p.id !== editingProduct?.id)
-              return (
-                <div className="sm:col-span-2 space-y-3">
-                  <Label>ক্রস-সেল পণ্য <span className="text-muted-foreground font-normal">(সর্বোচ্চ ২টি)</span></Label>
-                  <div className="grid grid-cols-2 gap-3">
-                    {[0, 1].map(slot => (
-                      <select key={slot}
-                        value={slot === 0 ? cs1 : cs2}
-                        onChange={e => setCs(slot, e.target.value)}
-                        className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                      >
-                        <option value="">— পণ্য {slot + 1} বেছে নিন —</option>
-                        {opts.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                      </select>
-                    ))}
-                  </div>
-                </div>
-              )
-            })()}
-            {/* Review type toggle + image uploads */}
-            <div className="sm:col-span-2 space-y-3">
-              <Label>রিভিউ টাইপ</Label>
-              <div className="flex gap-3">
-                {['text', 'image'].map(t => (
-                  <label key={t} className={`flex cursor-pointer items-center gap-2 rounded-md border px-4 py-2 text-sm transition-colors ${editForm.review_type === t ? 'border-primary bg-primary/5 text-primary font-semibold' : 'border-border text-muted-foreground'}`}>
-                    <input type="radio" name="review_type" value={t} checked={editForm.review_type === t}
-                      onChange={handleEditFormChange} className="hidden" />
-                    {t === 'text' ? 'টেক্সট রিভিউ' : 'স্ক্রিনশট রিভিউ'}
-                  </label>
-                ))}
-              </div>
-              {editForm.review_type === 'image' && (
-                <div className="space-y-2">
-                  {/* Uploaded images grid */}
-                  {editForm.review_images.length > 0 && (
-                    <div className="grid grid-cols-4 gap-2">
-                      {editForm.review_images.map((url, i) => (
-                        <div key={i} className="relative aspect-[9/16] overflow-hidden rounded-lg border border-border">
-                          <img src={url} alt={`review-${i}`} className="h-full w-full object-cover" />
-                          <button type="button"
-                            onClick={() => setEditForm(prev => ({ ...prev, review_images: prev.review_images.filter((_, j) => j !== i) }))}
-                            className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-[10px] text-white shadow">
-                            ×
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {/* Upload button */}
-                  <label className={`flex cursor-pointer items-center gap-2 rounded-md border border-dashed border-border px-4 py-3 text-sm text-muted-foreground hover:border-primary hover:text-primary transition-colors ${uploadingReview ? 'opacity-50 pointer-events-none' : ''}`}>
-                    {uploadingReview ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                    {uploadingReview ? 'আপলোড হচ্ছে...' : 'স্ক্রিনশট যোগ করুন'}
-                    <input type="file" accept="image/*" className="hidden" multiple
-                      onChange={async (e) => {
-                        const files = Array.from(e.target.files)
-                        if (!files.length) return
-                        setUploadingReview(true)
-                        try {
-                          const urls = await Promise.all(files.map(f => api.uploadImage(f).then(r => r.url)))
-                          setEditForm(prev => ({ ...prev, review_images: [...prev.review_images, ...urls] }))
-                        } catch (err) { setEditError(err.message) }
-                        finally { setUploadingReview(false); e.target.value = '' }
-                      }} />
-                  </label>
-                </div>
-              )}
-            </div>
-            <DialogFooter className="sm:col-span-2">
-              <DialogClose asChild><Button type="button" variant="outline">বাতিল</Button></DialogClose>
-              <Button type="submit" disabled={saving || uploadingEdit} className="gap-2">
-                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                সংরক্ষণ করুন
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
 
       {/* Delete confirmation */}
       {/* Single delete */}
@@ -884,6 +801,8 @@ function SettingsTab() {
     meta_access_token:    '',
     meta_test_event_code: '',
     meta_capi_enabled:    '0',
+    steadfast_api_key:    '',
+    steadfast_secret_key: '',
   })
   const [loading, setLoading]   = useState(true)
   const [saving, setSaving]     = useState(false)
@@ -920,6 +839,7 @@ function SettingsTab() {
   if (loading) return <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
 
   return (
+    <div className="space-y-6">
     <Card>
       <CardHeader><CardTitle className="text-base">Meta Conversions API সেটিংস</CardTitle></CardHeader>
       <CardContent>
@@ -976,6 +896,189 @@ function SettingsTab() {
             />
             <p className="text-xs text-muted-foreground">
               শুধু পরীক্ষার সময় ব্যবহার করুন। লাইভে খালি রাখুন।
+            </p>
+          </div>
+
+          <Button type="submit" disabled={saving} className="gap-2">
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            সেটিংস সংরক্ষণ করুন
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+
+    <Card>
+      <CardHeader><CardTitle className="text-base">স্টিডফাস্ট কুরিয়ার সেটিংস</CardTitle></CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="space-y-1.5">
+            <Label htmlFor="steadfast_api_key">API Key</Label>
+            <Input
+              id="steadfast_api_key"
+              name="steadfast_api_key"
+              type="password"
+              value={settings.steadfast_api_key}
+              onChange={handleChange}
+              placeholder="Steadfast Api-Key"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="steadfast_secret_key">Secret Key</Label>
+            <Input
+              id="steadfast_secret_key"
+              name="steadfast_secret_key"
+              type="password"
+              value={settings.steadfast_secret_key}
+              onChange={handleChange}
+              placeholder="Steadfast Secret-Key"
+            />
+            <p className="text-xs text-muted-foreground">
+              Steadfast পোর্টাল থেকে সংগ্রহ করুন। এখানে সেট করলেই অর্ডার তালিকা থেকে "স্টিডফাস্টে পাঠান" চালু হবে।
+            </p>
+          </div>
+
+          <Button type="submit" disabled={saving} className="gap-2">
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            সেটিংস সংরক্ষণ করুন
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+    </div>
+  )
+}
+
+// ── Fraud Prevention Tab ──────────────────────────────────
+function FraudTab() {
+  const [settings, setSettings] = useState({
+    fraud_check_enabled:   '0',
+    fraud_block_by_ip:     '0',
+    fraud_block_by_device: '1',
+    fraud_block_by_phone:  '1',
+    fraud_logic:           'OR',
+    fraud_window_hours:    '24',
+  })
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving]   = useState(false)
+  const [error, setError]     = useState(null)
+  const [success, setSuccess] = useState(false)
+
+  useEffect(() => {
+    api.getSettings()
+      .then(data => setSettings(prev => ({ ...prev, ...data })))
+      .catch(e => setError(e.message))
+      .finally(() => setLoading(false))
+  }, [])
+
+  function toggle(key) {
+    setSettings(prev => ({ ...prev, [key]: prev[key] === '1' ? '0' : '1' }))
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    setSaving(true)
+    setError(null)
+    setSuccess(false)
+    try {
+      await api.saveSettings(settings)
+      setSuccess(true)
+      setTimeout(() => setSuccess(false), 3000)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) return <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
+
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">অর্ডার ফ্রড প্রিভেনশন</CardTitle></CardHeader>
+      <CardContent>
+        {error   && <Alert variant="destructive" className="mb-4"><AlertDescription>{error}</AlertDescription></Alert>}
+        {success && <Alert className="mb-4 border-green-200 bg-green-50 text-green-800"><AlertDescription>সেটিংস সফলভাবে সংরক্ষিত হয়েছে।</AlertDescription></Alert>}
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-medium text-sm">ফ্রড চেক সক্রিয়</p>
+              <p className="text-xs text-muted-foreground">সম্পূর্ণ ফিচার চালু/বন্ধ করুন</p>
+            </div>
+            <Switch
+              checked={settings.fraud_check_enabled === '1'}
+              onCheckedChange={checked =>
+                setSettings(prev => ({ ...prev, fraud_check_enabled: checked ? '1' : '0' }))
+              }
+            />
+          </div>
+
+          <Separator />
+
+          <div className="space-y-3">
+            <p className="text-sm font-medium">যেসব সিগন্যাল চেক করবে</p>
+
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.fraud_block_by_phone === '1'}
+                onChange={() => toggle('fraud_block_by_phone')}
+                className="h-4 w-4 rounded border-border"
+              />
+              <span className="text-sm text-foreground">ফোন নম্বর</span>
+            </label>
+
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.fraud_block_by_device === '1'}
+                onChange={() => toggle('fraud_block_by_device')}
+                className="h-4 w-4 rounded border-border"
+              />
+              <span className="text-sm text-foreground">ডিভাইস</span>
+            </label>
+
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.fraud_block_by_ip === '1'}
+                onChange={() => toggle('fraud_block_by_ip')}
+                className="h-4 w-4 rounded border-border"
+              />
+              <span className="text-sm text-foreground">আইপি ঠিকানা</span>
+              <span className="text-xs text-muted-foreground">(শেয়ার্ড ওয়াইফাই/অফিসে ভুল ব্লক হতে পারে)</span>
+            </label>
+          </div>
+
+          <Separator />
+
+          <div className="space-y-1.5">
+            <Label htmlFor="fraud_logic">লজিক</Label>
+            <Select
+              value={settings.fraud_logic}
+              onValueChange={val => setSettings(prev => ({ ...prev, fraud_logic: val }))}
+            >
+              <SelectTrigger id="fraud_logic"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="OR">OR — যেকোনো একটি মিললেই ব্লক</SelectItem>
+                <SelectItem value="AND">AND — সবগুলো একই অর্ডারে মিললে ব্লক</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="fraud_window_hours">টাইম উইন্ডো (ঘণ্টা)</Label>
+            <Input
+              id="fraud_window_hours"
+              name="fraud_window_hours"
+              type="number"
+              min="1"
+              value={settings.fraud_window_hours}
+              onChange={e => setSettings(prev => ({ ...prev, fraud_window_hours: e.target.value }))}
+            />
+            <p className="text-xs text-muted-foreground">
+              এই সময়ের মধ্যে একই সিগন্যাল দিয়ে আগের অর্ডার থাকলে নতুন অর্ডার ব্লক হবে।
             </p>
           </div>
 
@@ -1609,6 +1712,214 @@ function CategoriesTab() {
   )
 }
 
+// ── Coupons Tab ───────────────────────────────────────────
+function CouponsTab() {
+  const emptyForm = { code: '', discount_type: 'fixed', discount_value: '', min_order_amount: '0', max_uses: '', active: true, expires_at: '' }
+  const [coupons, setCoupons]   = useState([])
+  const [loading, setLoading]   = useState(true)
+  const [error, setError]       = useState(null)
+  const [saving, setSaving]     = useState(false)
+  const [deleting, setDeleting] = useState(null)
+  const [editItem, setEditItem] = useState(null)
+  const [form, setForm]         = useState(emptyForm)
+  const [editForm, setEditForm] = useState(emptyForm)
+
+  const fetchCoupons = useCallback(() => {
+    setLoading(true)
+    api.adminGetCoupons()
+      .then(setCoupons)
+      .catch(e => setError(e.message))
+      .finally(() => setLoading(false))
+  }, [])
+
+  useEffect(() => { fetchCoupons() }, [fetchCoupons])
+
+  async function handleAdd(e) {
+    e.preventDefault(); setSaving(true); setError(null)
+    try {
+      await api.adminAddCoupon(form)
+      setForm(emptyForm)
+      fetchCoupons()
+    } catch (e) { setError(e.message) }
+    finally { setSaving(false) }
+  }
+
+  async function handleUpdate(e) {
+    e.preventDefault(); setSaving(true); setError(null)
+    try {
+      await api.adminUpdateCoupon(editItem.id, editForm)
+      setEditItem(null); fetchCoupons()
+    } catch (e) { setError(e.message) }
+    finally { setSaving(false) }
+  }
+
+  async function handleDelete(id) {
+    setDeleting(id)
+    try { await api.adminDeleteCoupon(id); setCoupons(prev => prev.filter(c => c.id !== id)) }
+    catch (e) { setError(e.message) }
+    finally { setDeleting(null) }
+  }
+
+  function openEdit(c) {
+    setEditItem(c)
+    setEditForm({
+      code: c.code, discount_type: c.discount_type, discount_value: c.discount_value,
+      min_order_amount: c.min_order_amount, max_uses: c.max_uses ?? '', active: !!c.active,
+      expires_at: c.expires_at ? c.expires_at.slice(0, 10) : '',
+    })
+  }
+
+  if (loading) return <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
+
+  return (
+    <div className="space-y-6">
+      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+
+      {/* Add form */}
+      <Card>
+        <CardHeader><CardTitle className="text-base">নতুন কুপন যোগ করুন</CardTitle></CardHeader>
+        <CardContent>
+          <form onSubmit={handleAdd} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label>কুপন কোড *</Label>
+              <Input required value={form.code} onChange={e => setForm(p => ({ ...p, code: e.target.value }))} placeholder="যেমন: SAVE100" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>ছাড়ের ধরন</Label>
+              <Select value={form.discount_type} onValueChange={v => setForm(p => ({ ...p, discount_type: v }))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="fixed">নির্দিষ্ট টাকা</SelectItem>
+                  <SelectItem value="percent">শতাংশ (%)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>ছাড়ের পরিমাণ *</Label>
+              <Input required type="number" min="0" value={form.discount_value} onChange={e => setForm(p => ({ ...p, discount_value: e.target.value }))} placeholder={form.discount_type === 'percent' ? '10' : '100'} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>সর্বনিম্ন অর্ডার</Label>
+              <Input type="number" min="0" value={form.min_order_amount} onChange={e => setForm(p => ({ ...p, min_order_amount: e.target.value }))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>সর্বোচ্চ ব্যবহার (ঐচ্ছিক)</Label>
+              <Input type="number" min="1" value={form.max_uses} onChange={e => setForm(p => ({ ...p, max_uses: e.target.value }))} placeholder="সীমাহীন" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>মেয়াদ শেষ (ঐচ্ছিক)</Label>
+              <Input type="date" value={form.expires_at} onChange={e => setForm(p => ({ ...p, expires_at: e.target.value }))} />
+            </div>
+            <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-3">
+              <Switch checked={form.active} onCheckedChange={v => setForm(p => ({ ...p, active: v }))} />
+              <Label>সক্রিয়</Label>
+            </div>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <Button type="submit" disabled={saving} className="gap-2">
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                কুপন যোগ করুন
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      {/* List */}
+      {coupons.length === 0 ? (
+        <p className="text-center py-10 text-muted-foreground">কোনো কুপন নেই।</p>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>কোড</TableHead>
+                <TableHead>ছাড়</TableHead>
+                <TableHead>সর্বনিম্ন অর্ডার</TableHead>
+                <TableHead>ব্যবহার</TableHead>
+                <TableHead>মেয়াদ</TableHead>
+                <TableHead>অবস্থা</TableHead>
+                <TableHead className="text-right">অ্যাকশন</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {coupons.map(c => (
+                <TableRow key={c.id}>
+                  <TableCell className="font-semibold">{c.code}</TableCell>
+                  <TableCell>{c.discount_type === 'percent' ? `${c.discount_value}%` : formatPrice(c.discount_value)}</TableCell>
+                  <TableCell>{formatPrice(c.min_order_amount)}</TableCell>
+                  <TableCell>{c.used_count}{c.max_uses != null ? ` / ${c.max_uses}` : ''}</TableCell>
+                  <TableCell>{c.expires_at ? c.expires_at.slice(0, 10) : '—'}</TableCell>
+                  <TableCell>
+                    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${c.active ? 'bg-green-100 text-green-800 border-green-300' : 'bg-slate-100 text-slate-600 border-slate-300'}`}>
+                      {c.active ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button variant="ghost" size="icon" onClick={() => openEdit(c)}><Pencil className="h-4 w-4" /></Button>
+                    <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive"
+                      disabled={deleting === c.id} onClick={() => handleDelete(c.id)}>
+                      {deleting === c.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      {/* Edit dialog */}
+      <Dialog open={!!editItem} onOpenChange={() => setEditItem(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>কুপন সম্পাদনা</DialogTitle></DialogHeader>
+          <form onSubmit={handleUpdate} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label>কোড *</Label>
+              <Input required value={editForm.code} onChange={e => setEditForm(p => ({ ...p, code: e.target.value }))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>ছাড়ের ধরন</Label>
+              <Select value={editForm.discount_type} onValueChange={v => setEditForm(p => ({ ...p, discount_type: v }))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="fixed">নির্দিষ্ট টাকা</SelectItem>
+                  <SelectItem value="percent">শতাংশ (%)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>ছাড়ের পরিমাণ *</Label>
+              <Input required type="number" min="0" value={editForm.discount_value} onChange={e => setEditForm(p => ({ ...p, discount_value: e.target.value }))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>সর্বনিম্ন অর্ডার</Label>
+              <Input type="number" min="0" value={editForm.min_order_amount} onChange={e => setEditForm(p => ({ ...p, min_order_amount: e.target.value }))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>সর্বোচ্চ ব্যবহার (ঐচ্ছিক)</Label>
+              <Input type="number" min="1" value={editForm.max_uses} onChange={e => setEditForm(p => ({ ...p, max_uses: e.target.value }))} placeholder="সীমাহীন" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>মেয়াদ শেষ (ঐচ্ছিক)</Label>
+              <Input type="date" value={editForm.expires_at} onChange={e => setEditForm(p => ({ ...p, expires_at: e.target.value }))} />
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch checked={editForm.active} onCheckedChange={v => setEditForm(p => ({ ...p, active: v }))} />
+              <Label>সক্রিয়</Label>
+            </div>
+            <DialogFooter>
+              <DialogClose asChild><Button type="button" variant="outline">বাতিল</Button></DialogClose>
+              <Button type="submit" disabled={saving} className="gap-2">
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />} সংরক্ষণ করুন
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
 // ── Overview Section ──────────────────────────────────────
 function OverviewSection() {
   const [orders, setOrders]     = useState([])
@@ -1623,6 +1934,45 @@ function OverviewSection() {
 
   const totalRevenue = orders.reduce((s, o) => s + parseFloat(o.total || 0), 0)
   const pending      = orders.filter(o => o.status === 'pending').length
+
+  // Real revenue/order series — last 7 calendar months, from actual orders
+  const monthlyData = useMemo(() => {
+    const now     = new Date()
+    const buckets = []
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+      buckets.push({ key: `${d.getFullYear()}-${d.getMonth()}`, month: MONTH_LABELS_BN[d.getMonth()], revenue: 0, orders: 0 })
+    }
+    const byKey = Object.fromEntries(buckets.map(b => [b.key, b]))
+    orders.forEach(o => {
+      const d   = new Date(o.created_at)
+      const key = `${d.getFullYear()}-${d.getMonth()}`
+      if (byKey[key]) {
+        byKey[key].revenue += parseFloat(o.total || 0)
+        byKey[key].orders  += 1
+      }
+    })
+    return buckets
+  }, [orders])
+
+  // Product-wise units sold + revenue, derived from every order's line items
+  const productSales = useMemo(() => {
+    const map = {}
+    orders.forEach(o => {
+      (o.items || []).forEach(item => {
+        const pid = item.product_id
+        if (!map[pid]) map[pid] = { product_id: pid, product_name: item.product_name, qty: 0, revenue: 0 }
+        map[pid].qty     += item.quantity
+        map[pid].revenue += item.quantity * parseFloat(item.price || 0)
+      })
+    })
+    return Object.values(map).sort((a, b) => b.revenue - a.revenue)
+  }, [orders])
+
+  const [productFilter, setProductFilter] = useState('')
+  const filteredProductSales = productFilter
+    ? productSales.filter(p => String(p.product_id) === productFilter)
+    : productSales
 
   const stats = [
     { label: 'মোট রেভিনিউ',   value: formatPrice(totalRevenue), icon: DollarSign, color: 'bg-emerald-100 text-emerald-600', trend: '+12.5%' },
@@ -1666,12 +2016,12 @@ function OverviewSection() {
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-semibold">রেভিনিউ ওভারভিউ</CardTitle>
-              <span className="text-xs text-muted-foreground">গত ৭ মাস (মক ডেটা)</span>
+              <span className="text-xs text-muted-foreground">গত ৭ মাস</span>
             </div>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={220}>
-              <AreaChart data={REVENUE_DATA} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+              <AreaChart data={monthlyData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
                 <defs>
                   <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%"  stopColor="#ef4444" stopOpacity={0.18} />
@@ -1698,7 +2048,7 @@ function OverviewSection() {
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={REVENUE_DATA} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+              <BarChart data={monthlyData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
                 <XAxis dataKey="month" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
@@ -1709,6 +2059,51 @@ function OverviewSection() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Product-wise sales */}
+      <Card className="border border-border">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <CardTitle className="text-sm font-semibold">প্রোডাক্ট অনুযায়ী বিক্রয়</CardTitle>
+            <Select
+              value={productFilter || 'all'}
+              onValueChange={v => setProductFilter(v === 'all' ? '' : v)}
+            >
+              <SelectTrigger className="h-8 w-auto gap-1.5 px-2 text-xs shadow-sm [&>svg]:h-3.5 [&>svg]:w-3.5">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end">
+                <SelectItem value="all">সব পণ্য</SelectItem>
+                {products.map(p => <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {filteredProductSales.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">কোনো বিক্রয় ডেটা নেই।</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>পণ্য</TableHead>
+                  <TableHead>বিক্রিত পরিমাণ</TableHead>
+                  <TableHead>রেভিনিউ</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredProductSales.slice(0, 10).map(p => (
+                  <TableRow key={p.product_id}>
+                    <TableCell className="font-medium text-sm">{p.product_name}</TableCell>
+                    <TableCell className="text-sm">{p.qty}</TableCell>
+                    <TableCell className="font-semibold text-primary text-sm">{formatPrice(p.revenue)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Recent orders */}
       <Card className="border border-border">
@@ -1754,6 +2149,132 @@ function OverviewSection() {
         </CardContent>
       </Card>
     </div>
+  )
+}
+
+// ── Sales Popup Tab ───────────────────────────────────────
+function SalesPopupTab() {
+  const [settings, setSettings] = useState({
+    sales_popup_enabled:          '0',
+    sales_popup_template:         '{customer} সম্প্রতি {product} কিনেছেন',
+    sales_popup_interval_seconds: '10',
+    sales_popup_display_seconds:  '6',
+    sales_popup_lookback_hours:   '720',
+  })
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving]   = useState(false)
+  const [error, setError]     = useState(null)
+  const [success, setSuccess] = useState(false)
+
+  useEffect(() => {
+    api.getSettings()
+      .then(data => setSettings(prev => ({ ...prev, ...data })))
+      .catch(e => setError(e.message))
+      .finally(() => setLoading(false))
+  }, [])
+
+  function handleChange(e) {
+    setSettings(prev => ({ ...prev, [e.target.name]: e.target.value }))
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    setSaving(true)
+    setError(null)
+    setSuccess(false)
+    try {
+      await api.saveSettings(settings)
+      setSuccess(true)
+      setTimeout(() => setSuccess(false), 3000)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) return <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
+
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">সাম্প্রতিক বিক্রয় বিজ্ঞপ্তি</CardTitle></CardHeader>
+      <CardContent>
+        {error   && <Alert variant="destructive" className="mb-4"><AlertDescription>{error}</AlertDescription></Alert>}
+        {success && <Alert className="mb-4 border-green-200 bg-green-50 text-green-800"><AlertDescription>সেটিংস সফলভাবে সংরক্ষিত হয়েছে।</AlertDescription></Alert>}
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-medium text-sm">বিজ্ঞপ্তি সক্রিয়</p>
+              <p className="text-xs text-muted-foreground">সাইটের সব পাবলিক পেজে সাম্প্রতিক বিক্রয় দেখানো চালু/বন্ধ করুন</p>
+            </div>
+            <Switch
+              checked={settings.sales_popup_enabled === '1'}
+              onCheckedChange={checked =>
+                setSettings(prev => ({ ...prev, sales_popup_enabled: checked ? '1' : '0' }))
+              }
+            />
+          </div>
+
+          <Separator />
+
+          <div className="space-y-1.5">
+            <Label htmlFor="sales_popup_template">টেমপ্লেট টেক্সট</Label>
+            <Input
+              id="sales_popup_template"
+              name="sales_popup_template"
+              value={settings.sales_popup_template}
+              onChange={handleChange}
+              placeholder="{customer} সম্প্রতি {product} কিনেছেন"
+            />
+            <p className="text-xs text-muted-foreground">
+              <code className="rounded bg-muted px-1">{'{customer}'}</code> = গ্রাহকের নাম, <code className="rounded bg-muted px-1">{'{product}'}</code> = পণ্যের নাম
+            </p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="sales_popup_interval_seconds">দুইটি বিজ্ঞপ্তির ব্যবধান (সেকেন্ড)</Label>
+              <Input
+                id="sales_popup_interval_seconds"
+                name="sales_popup_interval_seconds"
+                type="number"
+                min="3"
+                value={settings.sales_popup_interval_seconds}
+                onChange={handleChange}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="sales_popup_display_seconds">প্রদর্শনের সময়কাল (সেকেন্ড)</Label>
+              <Input
+                id="sales_popup_display_seconds"
+                name="sales_popup_display_seconds"
+                type="number"
+                min="2"
+                value={settings.sales_popup_display_seconds}
+                onChange={handleChange}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="sales_popup_lookback_hours">কতক্ষণ আগের অর্ডার দেখাবে (ঘণ্টা)</Label>
+              <Input
+                id="sales_popup_lookback_hours"
+                name="sales_popup_lookback_hours"
+                type="number"
+                min="1"
+                value={settings.sales_popup_lookback_hours}
+                onChange={handleChange}
+              />
+            </div>
+          </div>
+
+          <Button type="submit" disabled={saving} className="gap-2">
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            সেটিংস সংরক্ষণ করুন
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -2354,28 +2875,19 @@ function ModeratorsTab() {
 }
 
 // ── Sliders Tab ───────────────────────────────────────────
-function SlidersTab() {
-  const [slides, setSlides]         = useState([])
-  const [loading, setLoading]       = useState(true)
+function SliderGroup({ title, hint, items, type, itemLabel, showLink, onAdd, onMove, onDelete, onUpdateLink }) {
   const [saving, setSaving]         = useState(false)
   const [error, setError]           = useState(null)
   const [showForm, setShowForm]     = useState(false)
   const [imageFile, setImageFile]   = useState(null)
   const [imagePreview, setImagePreview] = useState(null)
   const [videoUrl, setVideoUrl]     = useState('')
+  const [targetUrl, setTargetUrl]   = useState('')
   const [uploading, setUploading]   = useState(false)
   const [confirmId, setConfirmId]   = useState(null)
+  const [editingLinkId, setEditingLinkId] = useState(null)
+  const [linkDraft, setLinkDraft]   = useState('')
   const fileRef = useRef(null)
-
-  const load = useCallback(() => {
-    setLoading(true)
-    api.adminGetSliders()
-      .then(setSlides)
-      .catch(e => setError(e.message))
-      .finally(() => setLoading(false))
-  }, [])
-
-  useEffect(() => { load() }, [load])
 
   function handleFileChange(e) {
     const f = e.target.files?.[0]
@@ -2387,61 +2899,58 @@ function SlidersTab() {
   async function handleAdd(e) {
     e.preventDefault()
     if (!imageFile) return
-    setSaving(true); setUploading(true)
+    setSaving(true); setUploading(true); setError(null)
     try {
       const { url } = await api.uploadImage(imageFile)
       setUploading(false)
-      const newSlide = await api.adminAddSlider({ image_url: url, video_url: videoUrl.trim() || null })
-      setSlides(prev => [...prev, newSlide])
-      setShowForm(false); setImageFile(null); setImagePreview(null); setVideoUrl('')
+      await onAdd({ image_url: url, video_url: videoUrl.trim() || null, target_url: targetUrl.trim() || null, type })
+      setShowForm(false); setImageFile(null); setImagePreview(null); setVideoUrl(''); setTargetUrl('')
       if (fileRef.current) fileRef.current.value = ''
     } catch (e) { setError(e.message) }
     finally { setSaving(false); setUploading(false) }
   }
 
-  async function handleMove(id, direction) {
-    try {
-      const updated = await api.adminUpdateSlider(id, { direction })
-      if (Array.isArray(updated)) setSlides(updated)
-    } catch (e) { setError(e.message) }
-  }
-
   async function handleDelete() {
     if (!confirmId) return
-    try {
-      await api.adminDeleteSlider(confirmId)
-      setSlides(prev => prev.filter(s => s.id !== confirmId))
-      setConfirmId(null)
-    } catch (e) { setError(e.message) }
+    try { await onDelete(confirmId); setConfirmId(null) }
+    catch (e) { setError(e.message) }
+  }
+
+  async function handleSaveLink(id) {
+    try { await onUpdateLink(id, linkDraft.trim()); setEditingLinkId(null) }
+    catch (e) { setError(e.message) }
   }
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between py-4">
-          <CardTitle className="text-base">স্লাইডার ম্যানেজমেন্ট</CardTitle>
-          <Button size="sm" onClick={() => { setShowForm(f => !f); setImageFile(null); setImagePreview(null); setVideoUrl('') }}>
-            <Plus className="h-4 w-4 mr-1.5" />নতুন স্লাইড
-          </Button>
-        </CardHeader>
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between py-4">
+        <div>
+          <CardTitle className="text-base">{title}</CardTitle>
+          {hint && <p className="text-xs text-muted-foreground mt-1">{hint}</p>}
+        </div>
+        <Button size="sm" onClick={() => { setShowForm(f => !f); setImageFile(null); setImagePreview(null); setVideoUrl(''); setTargetUrl('') }}>
+          <Plus className="h-4 w-4 mr-1.5" />{itemLabel} যোগ করুন
+        </Button>
+      </CardHeader>
 
-        {showForm && (
-          <div className="border-t border-border px-6 py-5">
-            <form onSubmit={handleAdd} className="space-y-4 max-w-lg">
-              <div className="space-y-1.5">
-                <Label>স্লাইড ছবি <span className="text-destructive">*</span></Label>
-                <div
-                  onClick={() => fileRef.current?.click()}
-                  className="flex h-40 cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border hover:border-primary transition-colors overflow-hidden bg-muted/30"
-                >
-                  {imagePreview
-                    ? <img src={imagePreview} alt="preview" className="h-full w-full object-cover" />
-                    : <><Upload className="h-7 w-7 text-muted-foreground mb-2" /><span className="text-xs text-muted-foreground">ছবি আপলোড করুন (JPG, PNG, WebP)</span></>
-                  }
-                </div>
-                <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+      {showForm && (
+        <div className="border-t border-border px-6 py-5">
+          <form onSubmit={handleAdd} className="space-y-4 max-w-lg">
+            <div className="space-y-1.5">
+              <Label>ছবি <span className="text-destructive">*</span></Label>
+              <div
+                onClick={() => fileRef.current?.click()}
+                className="flex h-40 cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border hover:border-primary transition-colors overflow-hidden bg-muted/30"
+              >
+                {imagePreview
+                  ? <img src={imagePreview} alt="preview" className="h-full w-full object-cover" />
+                  : <><Upload className="h-7 w-7 text-muted-foreground mb-2" /><span className="text-xs text-muted-foreground">ছবি আপলোড করুন (JPG, PNG, WebP)</span></>
+                }
               </div>
+              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+            </div>
 
+            {!showLink && (
               <div className="space-y-1.5">
                 <Label className="flex items-center gap-1.5">
                   <Link2 className="h-3.5 w-3.5" />YouTube ভিডিও লিংক (ঐচ্ছিক)
@@ -2454,83 +2963,125 @@ function SlidersTab() {
                 />
                 <p className="text-[11px] text-muted-foreground">লিংক দিলে ছবির উপর প্লে বাটন দেখাবে</p>
               </div>
+            )}
 
-              <div className="flex gap-2">
-                <Button type="submit" disabled={!imageFile || saving} size="sm">
-                  {uploading ? <><Loader2 className="h-4 w-4 animate-spin mr-1.5" />আপলোড হচ্ছে...</> : saving ? <><Loader2 className="h-4 w-4 animate-spin mr-1.5" />সংরক্ষণ...</> : 'স্লাইড যোগ করুন'}
-                </Button>
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowForm(false)}>বাতিল</Button>
+            {showLink && (
+              <div className="space-y-1.5">
+                <Label className="flex items-center gap-1.5">
+                  <Link2 className="h-3.5 w-3.5" />ক্লিক করলে যেখানে যাবে (ঐচ্ছিক)
+                </Label>
+                <Input
+                  value={targetUrl}
+                  onChange={e => setTargetUrl(e.target.value)}
+                  placeholder="/product/12 অথবা https://..."
+                  className="font-mono text-xs"
+                />
+                <p className="text-[11px] text-muted-foreground">ভেতরের পেজ হলে / দিয়ে শুরু করুন, খালি রাখলে ব্যানারে ক্লিক কাজ করবে না</p>
               </div>
-            </form>
+            )}
+
+            <div className="flex gap-2">
+              <Button type="submit" disabled={!imageFile || saving} size="sm">
+                {uploading ? <><Loader2 className="h-4 w-4 animate-spin mr-1.5" />আপলোড হচ্ছে...</> : saving ? <><Loader2 className="h-4 w-4 animate-spin mr-1.5" />সংরক্ষণ...</> : `${itemLabel} যোগ করুন`}
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => setShowForm(false)}>বাতিল</Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <CardContent className="p-0">
+        {error && <Alert variant="destructive" className="m-4"><AlertDescription>{error}</AlertDescription></Alert>}
+
+        {items.length === 0 && (
+          <div className="py-16 text-center text-sm text-muted-foreground">
+            কোনো {itemLabel} নেই। "{itemLabel} যোগ করুন" বাটন দিয়ে যোগ করুন।
           </div>
         )}
 
-        <CardContent className="p-0">
-          {error && <Alert variant="destructive" className="m-4"><AlertDescription>{error}</AlertDescription></Alert>}
-          {loading && <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>}
-
-          {!loading && slides.length === 0 && (
-            <div className="py-16 text-center text-sm text-muted-foreground">
-              কোনো স্লাইড নেই। "নতুন স্লাইড" বাটন দিয়ে যোগ করুন।
-            </div>
-          )}
-
-          {!loading && slides.length > 0 && (
-            <div className="divide-y divide-border">
-              {slides.map((slide, idx) => (
-                <div key={slide.id} className="flex items-center gap-4 px-4 py-3">
-                  {/* Thumbnail */}
-                  <div className="h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
-                    <img src={slide.image_url} alt={`স্লাইড ${idx + 1}`} className="h-full w-full object-cover" />
-                  </div>
-
-                  {/* Info */}
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-foreground">স্লাইড {idx + 1}</p>
-                    {slide.video_url
-                      ? <p className="flex items-center gap-1 text-xs text-primary mt-0.5 truncate"><Play className="h-3 w-3 shrink-0" />{slide.video_url}</p>
-                      : <p className="text-xs text-muted-foreground mt-0.5">ভিডিও নেই</p>
-                    }
-                  </div>
-
-                  {/* Actions */}
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      onClick={() => handleMove(slide.id, 'up')}
-                      disabled={idx === 0}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:border-primary hover:text-primary disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                      title="উপরে সরান"
-                    >
-                      <MoveUp className="h-4 w-4" />
-                    </button>
-                    <button
-                      onClick={() => handleMove(slide.id, 'down')}
-                      disabled={idx === slides.length - 1}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:border-primary hover:text-primary disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                      title="নিচে সরান"
-                    >
-                      <MoveDown className="h-4 w-4" />
-                    </button>
-                    <button
-                      onClick={() => setConfirmId(slide.id)}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:border-destructive hover:text-destructive transition-colors"
-                      title="মুছুন"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
+        {items.length > 0 && (
+          <div className="divide-y divide-border">
+            {items.map((item, idx) => (
+              <div key={item.id} className="flex items-center gap-4 px-4 py-3">
+                {/* Thumbnail */}
+                <div className="h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-border bg-muted">
+                  <img src={item.image_url} alt={`${itemLabel} ${idx + 1}`} className="h-full w-full object-cover" />
                 </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+
+                {/* Info */}
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-foreground">{itemLabel} {idx + 1}</p>
+
+                  {!showLink && (
+                    item.video_url
+                      ? <p className="flex items-center gap-1 text-xs text-primary mt-0.5 truncate"><Play className="h-3 w-3 shrink-0" />{item.video_url}</p>
+                      : <p className="text-xs text-muted-foreground mt-0.5">ভিডিও নেই</p>
+                  )}
+
+                  {showLink && editingLinkId !== item.id && (
+                    <button
+                      type="button"
+                      onClick={() => { setEditingLinkId(item.id); setLinkDraft(item.target_url || '') }}
+                      className="flex items-center gap-1 text-xs mt-0.5 truncate hover:underline max-w-full"
+                    >
+                      <Link2 className="h-3 w-3 shrink-0 text-muted-foreground" />
+                      <span className={`truncate ${item.target_url ? 'text-foreground' : 'text-muted-foreground'}`}>
+                        {item.target_url || 'কোনো লিংক নেই — যোগ করতে ক্লিক করুন'}
+                      </span>
+                    </button>
+                  )}
+                  {showLink && editingLinkId === item.id && (
+                    <div className="flex items-center gap-1.5 mt-1">
+                      <Input
+                        autoFocus
+                        value={linkDraft}
+                        onChange={e => setLinkDraft(e.target.value)}
+                        placeholder="/product/12 অথবা https://..."
+                        className="h-7 font-mono text-xs"
+                      />
+                      <Button size="sm" className="h-7 px-2 text-xs" onClick={() => handleSaveLink(item.id)}>সেভ</Button>
+                      <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setEditingLinkId(null)}>বাতিল</Button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Actions */}
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => onMove(item.id, 'up')}
+                    disabled={idx === 0}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:border-primary hover:text-primary disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    title="উপরে সরান"
+                  >
+                    <MoveUp className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => onMove(item.id, 'down')}
+                    disabled={idx === items.length - 1}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:border-primary hover:text-primary disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                    title="নিচে সরান"
+                  >
+                    <MoveDown className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => setConfirmId(item.id)}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground hover:border-destructive hover:text-destructive transition-colors"
+                    title="মুছুন"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
 
       <Dialog open={!!confirmId} onOpenChange={() => setConfirmId(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>স্লাইড মুছবেন?</DialogTitle>
-            <DialogDescription>এই স্লাইডটি হোমপেজ থেকে মুছে ফেলা হবে।</DialogDescription>
+            <DialogTitle>{itemLabel} মুছবেন?</DialogTitle>
+            <DialogDescription>এটি হোমপেজ থেকে মুছে ফেলা হবে।</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <DialogClose asChild><Button variant="outline">বাতিল</Button></DialogClose>
@@ -2538,6 +3089,78 @@ function SlidersTab() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </Card>
+  )
+}
+
+function SlidersTab() {
+  const [slides, setSlides]   = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError]     = useState(null)
+
+  const load = useCallback(() => {
+    setLoading(true)
+    api.adminGetSliders()
+      .then(setSlides)
+      .catch(e => setError(e.message))
+      .finally(() => setLoading(false))
+  }, [])
+
+  useEffect(() => { load() }, [load])
+
+  async function handleAdd(payload) {
+    const newSlide = await api.adminAddSlider(payload)
+    setSlides(prev => [...prev, newSlide])
+  }
+
+  async function handleMove(id, direction) {
+    const updated = await api.adminUpdateSlider(id, { direction })
+    if (Array.isArray(updated)) setSlides(updated)
+  }
+
+  async function handleDelete(id) {
+    await api.adminDeleteSlider(id)
+    setSlides(prev => prev.filter(s => s.id !== id))
+  }
+
+  async function handleUpdateLink(id, target_url) {
+    const updated = await api.adminUpdateSlider(id, { target_url })
+    setSlides(prev => prev.map(s => s.id === id ? updated : s))
+  }
+
+  if (loading) return <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
+
+  const heroSlides  = slides.filter(s => s.type !== 'side')
+  const sideBanners = slides.filter(s => s.type === 'side')
+
+  return (
+    <div className="space-y-6">
+      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+
+      <SliderGroup
+        title="প্রধান স্লাইডার"
+        hint="হোমপেজের হিরো সেকশনে বড় ব্যানার হিসেবে ঘুরতে থাকে"
+        items={heroSlides}
+        type="hero"
+        itemLabel="স্লাইড"
+        showLink={false}
+        onAdd={handleAdd}
+        onMove={handleMove}
+        onDelete={handleDelete}
+      />
+
+      <SliderGroup
+        title="সাইড ব্যানার"
+        hint="হোমপেজে মূল স্লাইডারের পাশে সর্বোচ্চ ২টি দেখানো হয় (তালিকার প্রথম ২টি)"
+        items={sideBanners}
+        type="side"
+        itemLabel="ব্যানার"
+        showLink
+        onAdd={handleAdd}
+        onMove={handleMove}
+        onDelete={handleDelete}
+        onUpdateLink={handleUpdateLink}
+      />
     </div>
   )
 }
@@ -2554,6 +3177,9 @@ const NAV = [
   { id: 'blog',        label: 'ব্লগ পোস্ট',  Icon: Newspaper,        adminOnly: true },
   { id: 'footer',      label: 'ফুটার',       Icon: LayoutTemplate,  adminOnly: true },
   { id: 'settings',    label: 'সেটিংস',     Icon: Settings,         adminOnly: true },
+  { id: 'fraud',       label: 'ফ্রড প্রিভেনশন', Icon: Shield,       adminOnly: true },
+  { id: 'coupons',     label: 'কুপন কোড',    Icon: Ticket,           adminOnly: true },
+  { id: 'sales_popup', label: 'বিক্রয় বিজ্ঞপ্তি', Icon: Bell,       adminOnly: true },
   { id: 'moderators',  label: 'মডারেটর',     Icon: UserCog,          adminOnly: true },
 ]
 
@@ -2561,7 +3187,15 @@ const NAV = [
 export default function Dashboard() {
   const { logout, isAdmin, role } = useAuth()
   const navigate   = useNavigate()
-  const [active, setActive]       = useState('overview')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const active = searchParams.get('tab') || 'overview'
+  function setActive(id) {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev)
+      next.set('tab', id)
+      return next
+    }, { replace: true })
+  }
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   function handleLogout() { logout(); navigate('/admin', { replace: true }) }
@@ -2580,6 +3214,9 @@ export default function Dashboard() {
     blog:       <BlogTab />,
     footer:     <FooterTab />,
     settings:   <SettingsTab />,
+    fraud:      <FraudTab />,
+    coupons:    <CouponsTab />,
+    sales_popup: <SalesPopupTab />,
     moderators: <ModeratorsTab />,
   }
 
