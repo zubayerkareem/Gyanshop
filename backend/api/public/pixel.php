@@ -6,8 +6,15 @@ if (strtoupper($_SERVER['REQUEST_METHOD']) !== 'GET') {
 }
 
 $db   = get_db();
-$stmt = $db->prepare("SELECT setting_value FROM settings WHERE setting_key = 'meta_pixel_id' LIMIT 1");
+$stmt = $db->prepare("SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('meta_pixel_id', 'meta_browser_pixel_enabled')");
 $stmt->execute();
-$row  = $stmt->fetch();
+$cfg = [];
+foreach ($stmt->fetchAll() as $row) {
+    $cfg[$row['setting_key']] = $row['setting_value'];
+}
 
-json_response(['pixel_id' => $row['setting_value'] ?? '']);
+// Browser pixel defaults to ON when the switch has never been saved.
+json_response([
+    'pixel_id'        => $cfg['meta_pixel_id'] ?? '',
+    'browser_enabled' => ($cfg['meta_browser_pixel_enabled'] ?? '1') === '1',
+]);

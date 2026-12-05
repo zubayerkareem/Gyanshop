@@ -37,7 +37,7 @@ $db = get_db();
 // ── Fetch prices from DB (never trust the client) ─────────
 $product_ids   = array_map(fn($i) => (int) $i['product_id'], $items);
 $placeholders  = implode(',', array_fill(0, count($product_ids), '?'));
-$stmt          = $db->prepare("SELECT id, name, price, stock FROM products WHERE id IN ({$placeholders})");
+$stmt          = $db->prepare("SELECT id, name, price, stock, delivery_charges, free_delivery FROM products WHERE id IN ({$placeholders})");
 $stmt->execute($product_ids);
 $products_map  = [];
 foreach ($stmt->fetchAll() as $p) {
@@ -61,8 +61,9 @@ if (!empty($variant_ids)) {
 }
 
 // ── Validate products exist and build order items ─────────
-$order_items = [];
-$total       = 0.00;
+$order_items    = [];
+$delivery_lines = [];
+$total          = 0.00;
 
 foreach ($items as $item) {
     $pid = (int) $item['product_id'];
@@ -91,6 +92,11 @@ foreach ($items as $item) {
     $line_total   = $price * $qty;
     $total       += $line_total;
 
+    $delivery_lines[] = [
+        'delivery_charges' => json_decode((string) $product['delivery_charges'], true) ?: [],
+        'free_delivery'   => (int) $product['free_delivery'] === 1,
+    ];
+
     $order_items[] = [
         'product_id'    => $pid,
         'product_name'  => $product['name'],
@@ -117,10 +123,23 @@ if (!empty($body['coupon_code'])) {
     $coupon_code     = $coupon_result['coupon']['code'];
 }
 
-$shipping = get_shipping_settings($db);
-// Free-delivery threshold is judged on what the customer actually pays
-// after the coupon discount, not the raw cart subtotal.
-$delivery_charge = calculate_delivery_charge($subtotal - $discount_amount, $shipping);
+$zones = get_delivery_zones($db);
+$zone  = null;
+if (empty($body['delivery_zone'])) {
+    // Older clients don't send a zone — fall back to the first configured one.
+    $zone = $zones[0];
+} else {
+    foreach ($zones as $z) {
+        if ($z['id'] === (string) $body['delivery_zone']) {
+            $zone = $z;
+            break;
+        }
+    }
+    if ($zone === null) {
+        json_error('অবৈধ ডেলিভারি এলাকা, অনুগ্রহ করে আবার নির্বাচন করুন');
+    }
+}
+$delivery_charge = calculate_cart_delivery($delivery_lines, $zone);
 
 $total = round($subtotal - $discount_amount + $delivery_charge, 2);
 
@@ -133,6 +152,21 @@ $device_id = isset($body['device_id']) && is_string($body['device_id']) && $body
 $fraud = check_fraud_rules($db, $body['customer_phone'] ?? null, $client_ip, $device_id);
 if ($fraud['blocked']) {
     json_error('You already have a recent order, please wait for it to be processed.', 429);
+}
+
+// Meta identifiers reported by the browser — stored on the order so the
+// Purchase event carries them even if it is sent later (retry).
+$capi_str = fn($v, int $max) => is_string($v) && $v !== '' ? substr($v, 0, $max) : null;
+$capi_fbp        = $capi_str($body['fbp'] ?? null, 255);
+$capi_fbc        = $capi_str($body['fbc'] ?? null, 255);
+$capi_source_url = $capi_str($body['event_source_url'] ?? null, 500);
+
+// Which landing page the order came from (reporting only; unknown ids are ignored).
+$landing_page_id = null;
+if (!empty($body['landing_page_id'])) {
+    $lp = $db->prepare('SELECT id FROM landing_pages WHERE id = ?');
+    $lp->execute([(int) $body['landing_page_id']]);
+    $landing_page_id = $lp->fetchColumn() ?: null;
 }
 
 // ── Generate UUID v4 for event_id ─────────────────────────
@@ -150,9 +184,9 @@ $db->beginTransaction();
 try {
     $stmt = $db->prepare(
         'INSERT INTO orders (customer_name, customer_phone, customer_email, address,
-           total, subtotal, delivery_charge, discount_amount, coupon_code,
-           event_id, ip_address, user_agent, device_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+           total, subtotal, delivery_charge, delivery_zone, discount_amount, coupon_code,
+           event_id, ip_address, user_agent, device_id, fbp, fbc, event_source_url, landing_page_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $stmt->execute([
         $body['customer_name'],
@@ -162,12 +196,17 @@ try {
         round($total, 2),
         $subtotal,
         $delivery_charge,
+        $zone['label'],
         $discount_amount,
         $coupon_code,
         $event_id,
         $client_ip,
         substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500),
         $device_id,
+        $capi_fbp,
+        $capi_fbc,
+        $capi_source_url,
+        $landing_page_id,
     ]);
     $order_id = (int) $db->lastInsertId();
 
@@ -209,14 +248,24 @@ try {
     json_error('Failed to create order', 500);
 }
 
-// ── Fire Meta CAPI (never blocks the response) ───────────
-$order_for_capi = [
-    'event_id'       => $event_id,
-    'total'          => round($total, 2),
-    'customer_email' => $body['customer_email'] ?? '',
-    'customer_phone' => $body['customer_phone'],
-];
-send_capi_purchase_event($order_for_capi, $order_items);
+// ── Queue the server-side Purchase (sent after the response is flushed) ──
+$capi_id = capi_queue_purchase([
+    'order_id'         => $order_id,
+    'event_id'         => $event_id,
+    'total'            => round($total, 2),
+    'customer_name'    => $body['customer_name'],
+    'customer_email'   => $body['customer_email'] ?? '',
+    'customer_phone'   => $body['customer_phone'],
+    'ip'               => capi_client_ip() ?: $client_ip,
+    'ua'               => $_SERVER['HTTP_USER_AGENT'] ?? '',
+    'device_id'        => $device_id,
+    'fbp'              => $capi_fbp,
+    'fbc'              => $capi_fbc,
+    'event_source_url' => $capi_source_url,
+], $order_items);
+if ($capi_id !== null) {
+    capi_dispatch_after_response($capi_id);
+}
 
 json_response([
     'order_id'         => $order_id,

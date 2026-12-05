@@ -27,6 +27,20 @@ function handle_preflight(): void {
     }
 }
 
+// This backend only ever serves JSON, never HTML/scripts/styles, so a strict
+// default-src 'none' CSP is safe — there's nothing here for a CSP to allow.
+// HSTS is gated on the request actually being HTTPS so it's never sent to a
+// local plain-HTTP dev request (would otherwise get cached by the
+// browser and break local HTTP dev for a year).
+function apply_security_headers(): void {
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: DENY');
+    header("Content-Security-Policy: default-src 'none'");
+    if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+}
+
 function json_response(mixed $data, int $code = 200): never {
     http_response_code($code);
     header('Content-Type: application/json; charset=utf-8');

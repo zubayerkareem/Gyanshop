@@ -26,10 +26,7 @@ export function WishlistProvider({ children }) {
   const isInWishlist = useCallback(id => ids.includes(id), [ids])
 
   const toggleItem = useCallback((product) => {
-    setIds(prev => {
-      const exists = prev.includes(product.id)
-      if (exists) return prev.filter(i => i !== product.id)
-
+    if (!ids.includes(product.id)) {
       trackEvent('AddToWishlist', {
         customData: {
           content_ids:  [String(product.id)],
@@ -39,9 +36,9 @@ export function WishlistProvider({ children }) {
           value:        parseFloat(product.price) || 0,
         },
       })
-      return [...prev, product.id]
-    })
-  }, [])
+    }
+    setIds(prev => prev.includes(product.id) ? prev.filter(i => i !== product.id) : [...prev, product.id])
+  }, [ids])
 
   return (
     <WishlistContext.Provider value={{ ids, count: ids.length, isInWishlist, toggleItem }}>

@@ -1,1 +1,17 @@
 Options -Indexes
+
+# Defense-in-depth: uploaded files must never be executable, no matter what
+# extension ends up on disk. php_flag/RemoveHandler cover mod_php setups,
+# the FilesMatch block covers everything else (CGI/FastCGI handlers, etc).
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php7.c>
+    php_flag engine off
+</IfModule>
+RemoveHandler .php .phtml .php3 .php4 .php5 .pht
+RemoveType .php .phtml .php3 .php4 .php5 .pht
+
+<FilesMatch "\.(php|phtml|php\d|pht|cgi|pl|py|sh|exe)$">
+    Require all denied
+</FilesMatch>

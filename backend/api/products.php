@@ -25,6 +25,11 @@ if ($id !== null) {
     $vStmt->execute([$id]);
     $product['variants'] = $vStmt->fetchAll();
 
+    // cost_price is internal margin data — never expose it to the storefront.
+    unset($product['cost_price']);
+    foreach ($product['variants'] as &$v) { unset($v['cost_price']); }
+    unset($v);
+
     json_response($product);
 }
 
@@ -70,4 +75,10 @@ $sql = "SELECT p.*, c.name AS category_name
 
 $stmt = $db->prepare($sql);
 $stmt->execute($params);
-json_response($stmt->fetchAll());
+$products = $stmt->fetchAll();
+
+// cost_price is internal margin data — never expose it to the storefront.
+foreach ($products as &$p) { unset($p['cost_price']); }
+unset($p);
+
+json_response($products);

@@ -8,11 +8,10 @@ const DEFAULTS = {
   footer_tagline:       'সেরা মানের পণ্য নিয়ে আমরা প্রতিটি বাড়িতে পৌঁছে দিতে প্রতিশ্রুতিবদ্ধ।',
   footer_address:       'ঢাকা, বাংলাদেশ',
   footer_phone:         '০১৮০০-০০০০০০',
-  footer_email:         'info@amarshop.com.bd',
+  footer_email:         'info@example.com',
   footer_facebook:      '',
   footer_twitter:       '',
   footer_instagram:     '',
-  footer_copyright:     'আমার শপ। সর্বস্বত্ব সংরক্ষিত।',
   footer_links_info:    [],
   footer_links_support: [],
   footer_links_policy:  [],
@@ -41,18 +40,18 @@ export default function Footer() {
   ]
 
   return (
-    <footer className="mt-auto border-t border-border bg-background">
+    <footer className="mt-auto border-t border-white/10 bg-black text-white">
       <div className="mx-auto max-w-6xl px-4 py-12">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
 
           {/* Brand column */}
           <div className="lg:col-span-1 flex flex-col gap-4">
             <div>
-              <p className="text-lg font-bold text-foreground">{data.footer_shop_name}</p>
-              <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{data.footer_tagline}</p>
+              <p className="text-lg font-bold text-white">{data.footer_shop_name}</p>
+              <p className="mt-2 text-xs leading-relaxed text-white/60">{data.footer_tagline}</p>
             </div>
 
-            <div className="flex flex-col gap-2 text-xs text-muted-foreground">
+            <div className="flex flex-col gap-2 text-xs text-white/60">
               {data.footer_address && (
                 <span className="flex items-center gap-2">
                   <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
@@ -84,7 +83,7 @@ export default function Footer() {
                   key={label}
                   href={data[key] || '#'}
                   aria-label={label}
-                  className="flex h-8 w-8 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 text-white/60 transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Icon className="h-4 w-4" />
                 </a>
@@ -95,7 +94,7 @@ export default function Footer() {
           {/* Link columns */}
           {linkCols.map(col => (
             <div key={col.key}>
-              <p className="mb-4 text-sm font-semibold text-foreground">{col.heading}</p>
+              <p className="mb-4 text-sm font-semibold text-white">{col.heading}</p>
               <ul className="flex flex-col gap-2.5">
                 {normalizeLinks(data[col.key]).map((link, i) => (
                   <li key={i}>
@@ -103,12 +102,12 @@ export default function Footer() {
                       ? (
                         <Link
                           to={`/page/${link.slug}`}
-                          className="text-xs text-muted-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:underline"
+                          className="text-xs text-white/60 transition-colors hover:text-primary focus-visible:outline-none focus-visible:underline"
                         >
                           {link.label}
                         </Link>
                       ) : (
-                        <span className="text-xs text-muted-foreground">{link.label}</span>
+                        <span className="text-xs text-white/60">{link.label}</span>
                       )
                     }
                   </li>
@@ -116,14 +115,6 @@ export default function Footer() {
               </ul>
             </div>
           ))}
-        </div>
-      </div>
-
-      <div className="border-t border-border">
-        <div className="mx-auto max-w-6xl px-4 py-5">
-          <p className="text-xs text-muted-foreground">
-            &copy; {new Date().getFullYear()} {data.footer_copyright}
-          </p>
         </div>
       </div>
     </footer>

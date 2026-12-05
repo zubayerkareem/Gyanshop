@@ -19,9 +19,14 @@ import AdminLogin from '@/pages/admin/Login'
 import TrackOrder from '@/pages/TrackOrder'
 import Wishlist from '@/pages/Wishlist'
 import SalesPopup from '@/components/SalesPopup'
+import WhatsAppButton from '@/components/WhatsAppButton'
 import { trackEvent } from '@/lib/metaPixel'
 const Dashboard = lazy(() => import('@/pages/admin/Dashboard'))
 const ProductEditor = lazy(() => import('@/pages/admin/ProductEditor'))
+const LandingPage = lazy(() => import('@/pages/LandingPage'))
+const LandingPreview = lazy(() => import('@/pages/LandingPreview'))
+const LandingThankYou = lazy(() => import('@/pages/LandingThankYou'))
+const LandingEditor = lazy(() => import('@/pages/admin/LandingEditor'))
 
 function ScrollToTop() {
   const { pathname } = useLocation()
@@ -35,7 +40,7 @@ function ScrollToTop() {
 function MetaPixelTracker() {
   const { pathname } = useLocation()
   useEffect(() => {
-    if (pathname.startsWith('/admin')) return
+    if (pathname.startsWith('/admin') || pathname === '/lp-preview') return
     trackEvent('PageView')
   }, [pathname])
   return null
@@ -60,6 +65,7 @@ export default function App() {
             <ScrollToTop />
             <MetaPixelTracker />
             <SalesPopup />
+            <WhatsAppButton />
             <Routes>
               {/* Public routes with header/footer */}
               <Route path="/" element={<PublicLayout><Home /></PublicLayout>} />
@@ -73,7 +79,13 @@ export default function App() {
               <Route path="/blog" element={<PublicLayout><Blog /></PublicLayout>} />
               <Route path="/blog/:slug" element={<PublicLayout><BlogPost /></PublicLayout>} />
 
+              {/* Landing pages — no store header/footer */}
+              <Route path="/lp/:slug" element={<Suspense fallback={null}><LandingPage /></Suspense>} />
+              <Route path="/lp/:slug/thank-you" element={<Suspense fallback={null}><LandingThankYou /></Suspense>} />
+              <Route path="/lp-preview" element={<Suspense fallback={null}><LandingPreview /></Suspense>} />
+
               {/* Admin routes — no public layout */}
+              <Route path="/admin/landing/:id" element={<ProtectedRoute><Suspense fallback={null}><LandingEditor /></Suspense></ProtectedRoute>} />
               <Route path="/admin" element={<AdminLogin />} />
               <Route
                 path="/admin/dashboard"

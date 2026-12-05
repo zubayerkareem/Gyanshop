@@ -1,26 +1,45 @@
 <?php
 defined('APP_RUNNING') or die('Direct access forbidden');
 
-function get_shipping_settings(PDO $db): array {
-    $keys = ['delivery_charge_amount', 'free_delivery_threshold'];
-    $placeholders = implode(',', array_fill(0, count($keys), '?'));
-    $stmt = $db->prepare("SELECT setting_key, setting_value FROM settings WHERE setting_key IN ({$placeholders})");
-    $stmt->execute($keys);
+const DEFAULT_DELIVERY_ZONES = [
+    ['id' => 'inside_dhaka',  'label' => 'ঢাকার ভিতরে', 'charge' => 60],
+    ['id' => 'outside_dhaka', 'label' => 'ঢাকার বাইরে', 'charge' => 120],
+];
 
-    $raw = [];
-    foreach ($stmt->fetchAll() as $row) {
-        $raw[$row['setting_key']] = $row['setting_value'];
+// Zones live in settings.delivery_zones as JSON [{id,label,charge}]. Anything
+// malformed is dropped; if nothing valid remains, the defaults are used.
+function get_delivery_zones(PDO $db): array {
+    $stmt = $db->prepare("SELECT setting_value FROM settings WHERE setting_key = 'delivery_zones'");
+    $stmt->execute();
+    $raw   = $stmt->fetchColumn();
+    $zones = [];
+    $seen  = [];
+
+    foreach ((is_string($raw) ? json_decode($raw, true) : null) ?: [] as $z) {
+        $id    = is_array($z) ? trim((string) ($z['id'] ?? '')) : '';
+        $label = is_array($z) ? trim((string) ($z['label'] ?? '')) : '';
+        if ($id === '' || $label === '' || isset($seen[$id]) || !is_numeric($z['charge'] ?? null)) {
+            continue;
+        }
+        $seen[$id] = true;
+        $zones[]   = ['id' => $id, 'label' => $label, 'charge' => max(0.0, (float) $z['charge'])];
     }
 
-    return [
-        'amount'    => (float) ($raw['delivery_charge_amount']  ?? 80),
-        'threshold' => (float) ($raw['free_delivery_threshold'] ?? 1800),
-    ];
+    return $zones ?: DEFAULT_DELIVERY_ZONES;
 }
 
-// $netSubtotal is the amount delivery eligibility is judged against — per this
-// store's rules, that's the subtotal AFTER any coupon discount (what the
-// customer actually pays), not the raw cart subtotal.
-function calculate_delivery_charge(float $netSubtotal, array $shipping): float {
-    return $netSubtotal >= $shipping['threshold'] ? 0.00 : $shipping['amount'];
+// $lines: each ['delivery_charges' => ?array (zoneId => charge), 'free_delivery' => bool].
+// Any free-delivery line makes the whole order free; otherwise the highest line
+// charge for the chosen zone applies (a line without an override for that zone
+// uses the zone's own charge).
+function calculate_cart_delivery(array $lines, array $zone): float {
+    $charge = 0.0;
+    foreach ($lines as $line) {
+        if (!empty($line['free_delivery'])) {
+            return 0.00;
+        }
+        $override = $line['delivery_charges'][$zone['id']] ?? null;
+        $charge   = max($charge, $override !== null ? (float) $override : (float) $zone['charge']);
+    }
+    return $charge;
 }

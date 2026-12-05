@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/table'
 
 // ── Variants editor (options + auto-generated variant table) ──
-function combosFromOptions(options) {
+export function combosFromOptions(options) {
   return options.reduce((acc, opt) => {
     if (!opt.values.length) return acc
     if (acc.length === 0) return opt.values.map(v => [v])
@@ -17,6 +17,27 @@ function combosFromOptions(options) {
     acc.forEach(combo => opt.values.forEach(v => next.push([...combo, v])))
     return next
   }, [])
+}
+
+// Recompute the variant row set from the current option values, preserving any
+// existing row whose combination still applies (so edits already made to
+// price/stock/sku/image aren't lost) and dropping rows for combinations that no
+// longer exist. Used both by the manual "Generate Variants" button below and by
+// ProductEditor's save handler, so a product can never end up saved with
+// `options` set but no matching `variants` rows (which left it permanently
+// unbuyable on the storefront — see Product.jsx's `needsSelection`).
+export function syncVariantsWithOptions(options, variants) {
+  const combos = combosFromOptions((options || []).filter(o => o.name && o.values.length))
+  const existingByKey = new Map(
+    (variants || []).map(v => [[v.option1, v.option2, v.option3].filter(Boolean).join(' / '), v])
+  )
+  return combos.map(combo => {
+    const key = combo.join(' / ')
+    return existingByKey.get(key) || {
+      option1: combo[0] || null, option2: combo[1] || null, option3: combo[2] || null,
+      sku: '', price: '', cost_price: '', stock: '', image_url: '',
+    }
+  })
 }
 
 function VariantImageField({ value, onChange }) {
@@ -53,7 +74,9 @@ function VariantImageField({ value, onChange }) {
   )
 }
 
-export default function VariantsEditor({ options, variants, onChange }) {
+const variantKey = v => [v.option1, v.option2, v.option3].filter(Boolean).join(' / ')
+
+export default function VariantsEditor({ options, variants, onChange, showCostPrice = false, defaultVariantKey = '', onDefaultChange }) {
   function updateOptions(next) { onChange({ options: next, variants }) }
   function updateVariants(next) { onChange({ options, variants: next }) }
 
@@ -77,24 +100,14 @@ export default function VariantsEditor({ options, variants, onChange }) {
   }
 
   function regenerate() {
-    const combos = combosFromOptions(options.filter(o => o.name && o.values.length))
-    const existingByKey = new Map(
-      variants.map(v => [[v.option1, v.option2, v.option3].filter(Boolean).join(' / '), v])
-    )
-    const next = combos.map(combo => {
-      const key = combo.join(' / ')
-      return existingByKey.get(key) || {
-        option1: combo[0] || null, option2: combo[1] || null, option3: combo[2] || null,
-        sku: '', price: '', stock: '', image_url: '',
-      }
-    })
-    updateVariants(next)
+    updateVariants(syncVariantsWithOptions(options, variants))
   }
 
   function updateVariantField(idx, field, val) {
     updateVariants(variants.map((v, j) => j === idx ? { ...v, [field]: val } : v))
   }
   function removeVariant(idx) {
+    if (variantKey(variants[idx]) === defaultVariantKey) onDefaultChange?.('')
     updateVariants(variants.filter((_, j) => j !== idx))
   }
 
@@ -151,12 +164,20 @@ export default function VariantsEditor({ options, variants, onChange }) {
 
       {variants.length > 0 && (
         <div className="rounded-md border overflow-x-auto">
+          {defaultVariantKey && (
+            <button type="button" onClick={() => onDefaultChange?.('')}
+              className="m-2 text-xs text-muted-foreground underline hover:text-primary">
+              ডিফল্ট সরান
+            </button>
+          )}
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-12">ডিফল্ট</TableHead>
                 <TableHead>কম্বিনেশন</TableHead>
                 <TableHead>SKU</TableHead>
                 <TableHead>মূল্য</TableHead>
+                {showCostPrice && <TableHead>ক্রয়মূল্য</TableHead>}
                 <TableHead>স্টক</TableHead>
                 <TableHead>ছবি</TableHead>
                 <TableHead className="w-10"></TableHead>
@@ -165,8 +186,18 @@ export default function VariantsEditor({ options, variants, onChange }) {
             <TableBody>
               {variants.map((v, i) => (
                 <TableRow key={v.id ?? `new-${i}`}>
+                  <TableCell>
+                    <input
+                      type="radio"
+                      name="default-variant"
+                      checked={defaultVariantKey !== '' && variantKey(v) === defaultVariantKey}
+                      onChange={() => onDefaultChange?.(variantKey(v))}
+                      title="ডিফল্ট ভ্যারিয়েন্ট"
+                      className="h-4 w-4 accent-primary"
+                    />
+                  </TableCell>
                   <TableCell className="whitespace-nowrap text-sm font-medium">
-                    {[v.option1, v.option2, v.option3].filter(Boolean).join(' / ')}
+                    {variantKey(v)}
                   </TableCell>
                   <TableCell>
                     <Input value={v.sku || ''} onChange={e => updateVariantField(i, 'sku', e.target.value)} className="h-8 w-24 text-xs" />
@@ -175,6 +206,12 @@ export default function VariantsEditor({ options, variants, onChange }) {
                     <Input type="number" min="0" step="0.01" value={v.price}
                       onChange={e => updateVariantField(i, 'price', e.target.value)} className="h-8 w-20 text-xs" placeholder="0.00" />
                   </TableCell>
+                  {showCostPrice && (
+                    <TableCell>
+                      <Input type="number" min="0" step="0.01" value={v.cost_price ?? ''}
+                        onChange={e => updateVariantField(i, 'cost_price', e.target.value)} className="h-8 w-20 text-xs" placeholder="0.00" />
+                    </TableCell>
+                  )}
                   <TableCell>
                     <Input type="number" min="0" value={v.stock}
                       onChange={e => updateVariantField(i, 'stock', e.target.value)} className="h-8 w-16 text-xs" placeholder="0" />

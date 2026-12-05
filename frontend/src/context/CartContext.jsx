@@ -30,6 +30,10 @@ export function CartProvider({ children }) {
         variant_label: variantLabel(variant),
         price:         parseFloat(variant?.price ?? product.price),
         image_url:     variant?.image_url || product.image_url,
+        delivery_charges: (() => {
+          try { return JSON.parse(product.delivery_charges || 'null') || {} } catch { return {} }
+        })(),
+        free_delivery:   Number(product.free_delivery) === 1,
         quantity,
       }]
     })
@@ -37,12 +41,13 @@ export function CartProvider({ children }) {
     const price = parseFloat(variant?.price ?? product.price) || 0
     trackEvent('AddToCart', {
       customData: {
-        content_ids:   [variant_id ? `${product.id}-${variant_id}` : String(product.id)],
+        content_ids:   [String(product.id)],
         content_type:  'product',
         content_name:  product.name,
         currency:      'BDT',
         value:         price * quantity,
-        contents:      [{ id: String(product.id), quantity }],
+        num_items:     quantity,
+        contents:      [{ id: String(product.id), quantity, item_price: price }],
       },
     })
   }, [])

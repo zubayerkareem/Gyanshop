@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS products (
     long_description    TEXT,
     usp                 TEXT,
     price               DECIMAL(10,2)   NOT NULL DEFAULT 0.00,
+    cost_price          DECIMAL(10,2)   NOT NULL DEFAULT 0.00,
+    delivery_charges    TEXT            NULL,
+    free_delivery       TINYINT(1)      NOT NULL DEFAULT 0,
     image_url           VARCHAR(500),
     gallery_images       TEXT,
     video_url           VARCHAR(500),
@@ -29,6 +32,8 @@ CREATE TABLE IF NOT EXISTS products (
     review_type         VARCHAR(10)     NOT NULL DEFAULT 'text',
     review_images       TEXT,
     options             TEXT,
+    default_variant_id  INT             NULL,
+    faqs                TEXT,
     created_at          TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -43,6 +48,7 @@ CREATE TABLE IF NOT EXISTS product_variants (
     option3     VARCHAR(100),
     sku         VARCHAR(100),
     price       DECIMAL(10,2)   NOT NULL DEFAULT 0.00,
+    cost_price  DECIMAL(10,2)   NULL,
     stock       INT             NOT NULL DEFAULT 0,
     image_url   VARCHAR(500),
     created_at  TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
@@ -58,6 +64,10 @@ CREATE TABLE IF NOT EXISTS orders (
     total           DECIMAL(10,2)   NOT NULL DEFAULT 0.00,
     subtotal        DECIMAL(10,2)   NOT NULL DEFAULT 0.00,
     delivery_charge DECIMAL(10,2)   NOT NULL DEFAULT 0.00,
+    delivery_zone   VARCHAR(100)    NULL,
+    fbp             VARCHAR(255)    NULL,
+    fbc             VARCHAR(255)    NULL,
+    event_source_url VARCHAR(500)   NULL,
     discount_amount DECIMAL(10,2)   NOT NULL DEFAULT 0.00,
     coupon_code     VARCHAR(50)     NULL,
     status          VARCHAR(50)     NOT NULL DEFAULT 'pending',
@@ -69,7 +79,12 @@ CREATE TABLE IF NOT EXISTS orders (
     courier_tracking_code  VARCHAR(50) NULL,
     courier_status          VARCHAR(50) NULL,
     courier_sent_at         TIMESTAMP   NULL,
-    created_at      TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+    refund_amount   DECIMAL(10,2)   NULL,
+    refund_reason   VARCHAR(500)    NULL,
+    refunded_at     TIMESTAMP       NULL,
+    landing_page_id INT             NULL,
+    created_at      TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_orders_landing (landing_page_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE INDEX idx_orders_fraud_lookup ON orders (customer_phone, ip_address, device_id, created_at);
@@ -107,6 +122,8 @@ CREATE TABLE IF NOT EXISTS settings (
 
 -- Seed Meta CAPI + footer settings (edit via admin panel)
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES
+    ('site_name',             'আমার শপ'),
+    ('site_logo_url',         ''),
     ('meta_pixel_id',         ''),
     ('meta_access_token',     ''),
     ('meta_test_event_code',  ''),
@@ -119,7 +136,6 @@ INSERT IGNORE INTO settings (setting_key, setting_value) VALUES
     ('footer_facebook',       ''),
     ('footer_twitter',        ''),
     ('footer_instagram',      ''),
-    ('footer_copyright',      ''),
     ('footer_links_info',     ''),
     ('footer_links_support',  ''),
     ('footer_links_policy',   ''),
@@ -131,27 +147,73 @@ INSERT IGNORE INTO settings (setting_key, setting_value) VALUES
     ('fraud_window_hours',    '24'),
     ('steadfast_api_key',     ''),
     ('steadfast_secret_key',  ''),
-    ('delivery_charge_amount',  '80'),
-    ('free_delivery_threshold', '1800'),
+    ('delivery_zones', '[{"id":"inside_dhaka","label":"ঢাকার ভিতরে","charge":60},{"id":"outside_dhaka","label":"ঢাকার বাইরে","charge":120}]'),
     ('sales_popup_enabled',          '0'),
     ('sales_popup_template',         '{customer} সম্প্রতি {product} কিনেছেন'),
     ('sales_popup_interval_seconds', '10'),
     ('sales_popup_display_seconds',  '6'),
-    ('sales_popup_lookback_hours',   '720');
+    ('sales_popup_lookback_hours',   '720'),
+    ('ticker_enabled', '1'),
+    ('ticker_items', '["১৮০০ টাকা অর্ডারে ডেলিভারি চার্জ ফ্রি!","মাত্র ২৫০০ টাকা অর্ডারে ২৫০ গ্রাম হাতে তৈরি লাল চিনি এবং ডেলিভারি চার্জ ফ্রি!","মাত্র ৩৫০০ টাকা অর্ডারে ৫০০ গ্রাম হাতে তৈরি লাল চিনি এবং ডেলিভারি চার্জ ফ্রি!"]'),
+    ('whatsapp_number', ''),
+    ('low_stock_threshold', '10');
 
 CREATE TABLE IF NOT EXISTS admins (
     id            INT AUTO_INCREMENT PRIMARY KEY,
     username      VARCHAR(100) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
-    role          ENUM('admin','moderator') NOT NULL DEFAULT 'admin',
+    role          ENUM('superadmin','admin','moderator') NOT NULL DEFAULT 'admin',
+    active        TINYINT(1)   NOT NULL DEFAULT 1,
     created_at    TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Default admin: username=admin, password=Admin1234!
--- CHANGE THIS PASSWORD IMMEDIATELY after first login.
--- Generate a new hash: php -r "echo password_hash('YourNewPassword', PASSWORD_DEFAULT);"
-INSERT IGNORE INTO admins (username, password_hash, role) VALUES
-    ('admin', '$2y$12$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'admin');
+-- No default admin is seeded. The installer creates one; for a manual install run:
+--   INSERT INTO admins (username, password_hash, role) VALUES ('you', '<bcrypt hash>', 'superadmin');
+--   (hash: php -r "echo password_hash('YourPassword', PASSWORD_DEFAULT);")
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    username      VARCHAR(100) NOT NULL,
+    attempted_at  DATETIME     NOT NULL,
+    INDEX idx_login_attempts_username (username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    admin_id    INT             NULL,
+    username    VARCHAR(100)    NOT NULL,
+    action      VARCHAR(100)    NOT NULL,
+    entity_type VARCHAR(50)     NOT NULL,
+    entity_id   INT             NULL,
+    details     TEXT            NULL,
+    ip_address  VARCHAR(45)     NULL,
+    created_at  TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX idx_audit_entity ON audit_log (entity_type, entity_id);
+
+CREATE TABLE IF NOT EXISTS order_status_history (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    order_id    INT             NOT NULL,
+    from_status VARCHAR(50)     NULL,
+    to_status   VARCHAR(50)     NOT NULL,
+    changed_by  VARCHAR(100)    NOT NULL,
+    admin_id    INT             NULL,
+    created_at  TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+    FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS order_notes (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    order_id    INT             NOT NULL,
+    admin_id    INT             NULL,
+    username    VARCHAR(100)    NOT NULL,
+    note        TEXT            NOT NULL,
+    created_at  TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+    FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS sessions (
     id          INT AUTO_INCREMENT PRIMARY KEY,
@@ -193,4 +255,34 @@ CREATE TABLE IF NOT EXISTS sliders (
     sort_order  INT             NOT NULL DEFAULT 0,
     active      TINYINT(1)      NOT NULL DEFAULT 1,
     created_at  TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Server-side Meta Conversions API outbox: one row per event, event_id UNIQUE
+-- guarantees an event is never queued (and so never sent) twice.
+CREATE TABLE IF NOT EXISTS capi_outbox (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    event_id    VARCHAR(64)   NOT NULL,
+    event_name  VARCHAR(50)   NOT NULL,
+    event_time  INT           NOT NULL,
+    payload     MEDIUMTEXT    NOT NULL,
+    status      ENUM('pending','sent','failed') NOT NULL DEFAULT 'pending',
+    attempts    TINYINT       NOT NULL DEFAULT 0,
+    last_error  VARCHAR(600)  NULL,
+    created_at  TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
+    sent_at     TIMESTAMP     NULL,
+    UNIQUE KEY uq_capi_event_id (event_id),
+    INDEX idx_capi_status (status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS landing_pages (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    slug          VARCHAR(100)  NOT NULL UNIQUE,
+    title         VARCHAR(200)  NOT NULL,
+    status        ENUM('draft','published') NOT NULL DEFAULT 'draft',
+    template_key  VARCHAR(50)   NOT NULL DEFAULT '',
+    sections      LONGTEXT      NOT NULL,
+    products      TEXT          NOT NULL,
+    settings      TEXT          NOT NULL,
+    created_at    TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
+    updated_at    TIMESTAMP     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

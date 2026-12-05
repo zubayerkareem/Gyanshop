@@ -32,7 +32,7 @@ function require_auth(): array {
         'SELECT s.admin_id, a.username, a.role
          FROM sessions s
          JOIN admins a ON a.id = s.admin_id
-         WHERE s.token = ? AND s.expires_at > NOW()'
+         WHERE s.token = ? AND s.expires_at > NOW() AND a.active = 1'
     );
     $stmt->execute([$token]);
     $row = $stmt->fetch();
@@ -51,8 +51,17 @@ function require_auth(): array {
 
 function require_admin(): array {
     $user = require_auth();
-    if ($user['role'] !== 'admin') {
+    // A superadmin can do everything an admin can.
+    if (!in_array($user['role'], ['admin', 'superadmin'], true)) {
         json_error('Forbidden: admin access required', 403);
+    }
+    return $user;
+}
+
+function require_superadmin(): array {
+    $user = require_auth();
+    if ($user['role'] !== 'superadmin') {
+        json_error('Forbidden: superadmin access required', 403);
     }
     return $user;
 }

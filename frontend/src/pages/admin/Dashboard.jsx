@@ -27,8 +27,8 @@ import {
   LogOut, Trash2, Plus, Loader2, ChevronDown, ChevronUp, Package,
   ShoppingBag, Settings, Pencil, Upload, ImageIcon, LayoutTemplate,
   LayoutDashboard, ShoppingCart, TrendingUp, Users, DollarSign,
-  Menu, X, ChevronRight, ArrowUpRight, Clock, LayoutGrid, FileText,
-  Download, Search, Phone, Mail, MapPin, UserCog, Shield, KeyRound, Newspaper, Eye, EyeOff,
+  Menu, X, ChevronRight, ArrowUpRight, ArrowDownRight, Clock, LayoutGrid, FileText, AlertTriangle,
+  Download, Search, Phone, Mail, MapPin, UserCog, Shield, KeyRound, Newspaper, Eye, EyeOff, History,
   SlidersHorizontal, Play, Link2, MoveUp, MoveDown,
   Truck, ShieldCheck, RefreshCw, Zap, Check, Star, Headphones, ArrowRight, Ticket, Bell,
 } from 'lucide-react'
@@ -36,6 +36,9 @@ import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer,
 } from 'recharts'
+import { Rocket } from 'lucide-react'
+import LandingPagesTab from '@/components/admin/LandingPagesTab'
+import UsersTab from '@/components/admin/UsersTab'
 
 // ── CSV export utility ────────────────────────────────────
 function downloadCsv(rows, filename, cols) {
@@ -105,6 +108,11 @@ function OrdersTab() {
   const [courierConfirm, setCourierConfirm] = useState(null) // array of order ids pending confirmation
   const [sendingCourier, setSendingCourier] = useState(false)
   const [courierResult, setCourierResult]   = useState(null)
+  const [orderNotes, setOrderNotes]         = useState([])
+  const [orderHistory, setOrderHistory]     = useState([])
+  const [loadingExtras, setLoadingExtras]   = useState(false)
+  const [noteInput, setNoteInput]           = useState('')
+  const [addingNote, setAddingNote]         = useState(false)
 
   const fetchOrders = useCallback(() => {
     setLoading(true); setSelected(new Set()); setPage(1)
@@ -125,6 +133,25 @@ function OrdersTab() {
       address:        order.address        || '',
     })
     setOrderEditError(null)
+    setNoteInput('')
+    setOrderNotes([]); setOrderHistory([])
+    setLoadingExtras(true)
+    Promise.all([api.getOrderNotes(order.id), api.getOrderHistory(order.id)])
+      .then(([notes, history]) => { setOrderNotes(notes); setOrderHistory(history) })
+      .catch(() => {})
+      .finally(() => setLoadingExtras(false))
+  }
+
+  async function handleAddNote() {
+    if (!noteInput.trim() || !viewingOrder) return
+    setAddingNote(true)
+    try {
+      await api.addOrderNote(viewingOrder.id, noteInput.trim())
+      const notes = await api.getOrderNotes(viewingOrder.id)
+      setOrderNotes(notes)
+      setNoteInput('')
+    } catch (e) { setOrderEditError(e.message) }
+    finally { setAddingNote(false) }
   }
 
   async function handleSaveOrder(e) {
@@ -209,12 +236,36 @@ function OrdersTab() {
   }
 
   const [changingStatus, setChangingStatus] = useState(null)
+  const [refundPrompt, setRefundPrompt]     = useState(null) // { orderId } | null
+  const [refundAmount, setRefundAmount]     = useState('')
+  const [refundReason, setRefundReason]     = useState('')
 
   async function handleStatusChange(orderId, newStatus) {
+    if (newStatus === 'refunded') {
+      const order = orders.find(o => o.id === orderId)
+      setRefundAmount(order ? String(order.total) : '')
+      setRefundReason('')
+      setRefundPrompt({ orderId })
+      return
+    }
     setChangingStatus(orderId)
     try {
       await api.updateOrderStatus(orderId, newStatus)
       setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o))
+      if (viewingOrder?.id === orderId) setViewingOrder(v => ({ ...v, status: newStatus }))
+    } catch (e) { setError(e.message) }
+    finally { setChangingStatus(null) }
+  }
+
+  async function confirmRefund() {
+    const orderId = refundPrompt.orderId
+    setChangingStatus(orderId)
+    try {
+      const extra = { refund_amount: refundAmount, refund_reason: refundReason }
+      await api.updateOrderStatus(orderId, 'refunded', extra)
+      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: 'refunded', ...extra } : o))
+      if (viewingOrder?.id === orderId) setViewingOrder(v => ({ ...v, status: 'refunded', ...extra }))
+      setRefundPrompt(null)
     } catch (e) { setError(e.message) }
     finally { setChangingStatus(null) }
   }
@@ -476,6 +527,33 @@ function OrdersTab() {
         </DialogContent>
       </Dialog>
 
+      {/* Refund details prompt — shown when status is changed to "refunded" */}
+      <Dialog open={!!refundPrompt} onOpenChange={open => !open && setRefundPrompt(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>রিফান্ডের বিবরণ</DialogTitle>
+            <DialogDescription>অর্ডার #{refundPrompt?.orderId} রিফান্ড হিসেবে চিহ্নিত করার আগে বিবরণ দিন।</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label>রিফান্ড পরিমাণ (৳)</Label>
+              <Input type="number" min="0" value={refundAmount} onChange={e => setRefundAmount(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>কারণ</Label>
+              <Textarea rows={2} value={refundReason} onChange={e => setRefundReason(e.target.value)} placeholder="যেমন: গ্রাহকের অনুরোধে বাতিল" />
+            </div>
+          </div>
+          <DialogFooter>
+            <DialogClose asChild><Button variant="outline">বাতিল</Button></DialogClose>
+            <Button onClick={confirmRefund} disabled={changingStatus === refundPrompt?.orderId} className="gap-2">
+              {changingStatus === refundPrompt?.orderId && <Loader2 className="h-4 w-4 animate-spin" />}
+              রিফান্ড নিশ্চিত করুন
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Full order view / edit */}
       <Dialog open={!!viewingOrder} onOpenChange={open => !open && setViewingOrder(null)}>
         <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
@@ -569,6 +647,64 @@ function OrdersTab() {
                   </div>
                 </div>
 
+                {viewingOrder.status === 'refunded' && (viewingOrder.refund_amount || viewingOrder.refund_reason) && (
+                  <div className="rounded-md border border-orange-300 bg-orange-50 p-3 text-sm">
+                    <p className="font-semibold text-orange-800">রিফান্ড তথ্য</p>
+                    {viewingOrder.refund_amount && <p className="text-orange-700">পরিমাণ: {formatPrice(viewingOrder.refund_amount)}</p>}
+                    {viewingOrder.refund_reason && <p className="text-orange-700">কারণ: {viewingOrder.refund_reason}</p>}
+                  </div>
+                )}
+
+                {/* Status history timeline */}
+                <div>
+                  <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">স্ট্যাটাস হিস্ট্রি</p>
+                  {loadingExtras ? (
+                    <div className="flex justify-center py-4"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div>
+                  ) : orderHistory.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">এখনো কোনো স্ট্যাটাস পরিবর্তন হয়নি।</p>
+                  ) : (
+                    <div className="space-y-2 rounded-md border border-border p-3">
+                      {orderHistory.map(h => (
+                        <div key={h.id} className="flex items-start gap-2 text-xs">
+                          <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${(STATUS_MAP[h.to_status] || STATUS_MAP.pending).dot}`} />
+                          <div>
+                            <p>
+                              <span className="text-muted-foreground">{(STATUS_MAP[h.from_status] || {}).label || h.from_status || 'নতুন'} → </span>
+                              <span className="font-semibold">{(STATUS_MAP[h.to_status] || {}).label || h.to_status}</span>
+                            </p>
+                            <p className="text-muted-foreground">{h.changed_by} · {formatDate(h.created_at)}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Order notes */}
+                <div>
+                  <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">নোট</p>
+                  <div className="space-y-2">
+                    {!loadingExtras && orderNotes.map(n => (
+                      <div key={n.id} className="rounded-md border border-border p-2.5 text-xs">
+                        <p className="text-foreground">{n.note}</p>
+                        <p className="mt-1 text-muted-foreground">{n.username} · {formatDate(n.created_at)}</p>
+                      </div>
+                    ))}
+                    <div className="flex gap-2">
+                      <Input
+                        value={noteInput}
+                        onChange={e => setNoteInput(e.target.value)}
+                        placeholder="নোট লিখুন..."
+                        className="h-9"
+                      />
+                      <Button type="button" size="sm" disabled={addingNote || !noteInput.trim()} onClick={handleAddNote} className="gap-1.5 shrink-0">
+                        {addingNote ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                        যোগ করুন
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
                 <DialogFooter>
                   <DialogClose asChild><Button type="button" variant="outline">বাতিল</Button></DialogClose>
                   <Button type="submit" disabled={savingOrder} className="gap-2">
@@ -599,16 +735,22 @@ function ProductsTab() {
   const [bulkDeleting, setBulkDeleting] = useState(false)
   const [page, setPage]                 = useState(1)
   const [pageSize, setPageSize]         = useState(20)
+  const [settings, setSettings]         = useState({})
+  const [lowStockOnly, setLowStockOnly] = useState(false)
 
   const fetchProducts = useCallback(() => {
     setLoading(true); setSelected(new Set()); setPage(1)
-    api.getProducts()
-      .then(setProducts)
+    Promise.all([api.getProducts(), api.getSettings()])
+      .then(([p, s]) => { setProducts(p); setSettings(s) })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false))
   }, [])
 
   useEffect(() => { fetchProducts() }, [fetchProducts])
+
+  const lowStockThreshold = parseInt(settings.low_stock_threshold || '10', 10)
+  const isLowStock        = p => Number(p.stock) <= lowStockThreshold
+  const visibleProducts   = lowStockOnly ? products.filter(isLowStock) : products
 
   async function handleDelete() {
     if (!confirmId) return
@@ -650,8 +792,8 @@ function ProductsTab() {
     })
   }
 
-  const totalPages    = Math.max(1, Math.ceil(products.length / pageSize))
-  const prodPage      = products.slice((page - 1) * pageSize, page * pageSize)
+  const totalPages    = Math.max(1, Math.ceil(visibleProducts.length / pageSize))
+  const prodPage      = visibleProducts.slice((page - 1) * pageSize, page * pageSize)
   const allSelected   = prodPage.length > 0 && prodPage.every(p => selected.has(p.id))
   const someSelected  = prodPage.some(p => selected.has(p.id)) && !allSelected
 
@@ -668,6 +810,17 @@ function ProductsTab() {
           {selected.size > 0 && <span className="ml-2 font-semibold text-foreground">· {selected.size}টি নির্বাচিত</span>}
         </p>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => { setLowStockOnly(v => !v); setPage(1) }}
+            className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+              lowStockOnly
+                ? 'border-red-300 bg-red-50 text-red-700'
+                : 'border-border text-muted-foreground hover:border-red-300 hover:text-red-600'
+            }`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5" />শুধু লো স্টক
+          </button>
           {isAdmin && selected.size > 0 && (
             <Button variant="destructive" size="sm" disabled={bulkDeleting} onClick={() => setBulkConfirm(true)} className="gap-2">
               {bulkDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
@@ -683,8 +836,10 @@ function ProductsTab() {
       </div>
 
       {/* Product list */}
-      {products.length === 0 ? (
-        <p className="text-center py-10 text-muted-foreground">কোনো পণ্য নেই।</p>
+      {visibleProducts.length === 0 ? (
+        <p className="text-center py-10 text-muted-foreground">
+          {lowStockOnly ? 'লো স্টকে কোনো পণ্য নেই।' : 'কোনো পণ্য নেই।'}
+        </p>
       ) : (
         <div className="rounded-md border overflow-hidden">
           <Table>
@@ -732,7 +887,12 @@ function ProductsTab() {
                   <TableCell className="hidden sm:table-cell text-xs text-muted-foreground">{p.category_name || '—'}</TableCell>
                   <TableCell>{formatPrice(p.price)}</TableCell>
                   <TableCell>
-                    <Badge variant={p.stock > 0 ? 'default' : 'destructive'}>{p.stock}</Badge>
+                    <Badge
+                      variant={p.stock <= 0 ? 'destructive' : isLowStock(p) ? 'outline' : 'default'}
+                      className={p.stock > 0 && isLowStock(p) ? 'border-amber-300 bg-amber-50 text-amber-700' : ''}
+                    >
+                      {p.stock}
+                    </Badge>
                   </TableCell>
                   <TableCell className="text-right" onClick={e => e.stopPropagation()}>
                     <div className="flex items-center justify-end gap-1">
@@ -794,24 +954,103 @@ function ProductsTab() {
   )
 }
 
+// ── Meta server-side tracking status ──────────────────────
+function CapiStatusCard() {
+  const [status, setStatus] = useState(null)
+  const [err, setErr]       = useState(null)
+
+  useEffect(() => {
+    api.getCapiStatus().then(setStatus).catch(e => setErr(e.message))
+  }, [])
+
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">Meta সার্ভার-সাইড ট্র্যাকিং স্ট্যাটাস</CardTitle></CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {err && <p className="text-destructive">{err}</p>}
+        {!status && !err && <Loader2 className="h-4 w-4 animate-spin" />}
+        {status && (
+          <>
+            <p>
+              অবস্থা:{' '}
+              <span className={status.configured ? 'font-semibold text-green-600' : 'font-semibold text-destructive'}>
+                {status.configured ? 'চালু' : 'বন্ধ / অসম্পূর্ণ (Pixel ID, Access Token ও CAPI চালু করুন)'}
+              </span>
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {[
+                ['গত ২৪ ঘণ্টায় পাঠানো', status.sent_24h],
+                ['মোট পাঠানো', status.counts.sent],
+                ['অপেক্ষমাণ (রিট্রাই হবে)', status.counts.pending],
+                ['ব্যর্থ', status.counts.failed],
+              ].map(([label, n]) => (
+                <div key={label} className="rounded-md border border-border p-3">
+                  <p className="text-xl font-bold">{n}</p>
+                  <p className="text-xs text-muted-foreground">{label}</p>
+                </div>
+              ))}
+            </div>
+            {status.errors.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-muted-foreground">সাম্প্রতিক ত্রুটি</p>
+                {status.errors.map(e => (
+                  <p key={e.id} className="break-all rounded bg-muted px-2 py-1 text-xs">
+                    {e.event_name} (চেষ্টা {e.attempts}): {e.last_error}
+                  </p>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 // ── Settings Tab ──────────────────────────────────────────
 function SettingsTab() {
   const [settings, setSettings] = useState({
+    site_name:            '',
+    site_logo_url:        '',
     meta_pixel_id:        '',
     meta_access_token:    '',
     meta_test_event_code: '',
     meta_capi_enabled:    '0',
+    meta_browser_pixel_enabled: '1',
     steadfast_api_key:    '',
     steadfast_secret_key: '',
+    ticker_enabled:       '1',
+    whatsapp_number:      '',
+    low_stock_threshold:  '10',
   })
+  const [tickerItems, setTickerItems] = useState([])
+  const [zones, setZones]       = useState([])
   const [loading, setLoading]   = useState(true)
   const [saving, setSaving]     = useState(false)
   const [error, setError]       = useState(null)
   const [success, setSuccess]   = useState(false)
+  const [logoUploading, setLogoUploading] = useState(false)
+
+  async function uploadLogo(file) {
+    setLogoUploading(true)
+    try {
+      const { url } = await api.uploadImage(file)
+      setSettings(prev => ({ ...prev, site_logo_url: url }))
+    } catch (e) { setError(e.message) }
+    finally { setLogoUploading(false) }
+  }
 
   useEffect(() => {
     api.getSettings()
-      .then(data => setSettings(prev => ({ ...prev, ...data })))
+      .then(data => {
+        setSettings(prev => ({ ...prev, ...data }))
+        let items = []
+        try { items = JSON.parse(data.ticker_items || '[]') } catch {}
+        setTickerItems(Array.isArray(items) ? items : [])
+        let z = []
+        try { z = JSON.parse(data.delivery_zones || '[]') } catch {}
+        setZones(Array.isArray(z) ? z : [])
+      })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false))
   }, [])
@@ -819,6 +1058,12 @@ function SettingsTab() {
   function handleChange(e) {
     setSettings(prev => ({ ...prev, [e.target.name]: e.target.value }))
   }
+  function addTickerItem() { setTickerItems(prev => [...prev, '']) }
+  function updateTickerItem(idx, val) { setTickerItems(prev => prev.map((t, i) => i === idx ? val : t)) }
+  function removeTickerItem(idx) { setTickerItems(prev => prev.filter((_, i) => i !== idx)) }
+  function addZone() { setZones(prev => [...prev, { id: `zone_${Date.now().toString(36)}`, label: '', charge: '' }]) }
+  function updateZone(idx, field, val) { setZones(prev => prev.map((z, i) => i === idx ? { ...z, [field]: val } : z)) }
+  function removeZone(idx) { setZones(prev => prev.filter((_, i) => i !== idx)) }
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -826,7 +1071,14 @@ function SettingsTab() {
     setError(null)
     setSuccess(false)
     try {
-      await api.saveSettings(settings)
+      const cleanZones = zones
+        .filter(z => z.label.trim() && z.charge !== '' && !isNaN(Number(z.charge)))
+        .map(z => ({ id: z.id, label: z.label.trim(), charge: Math.max(0, Number(z.charge)) }))
+      await api.saveSettings({
+        ...settings,
+        ticker_items: JSON.stringify(tickerItems.filter(t => t.trim())),
+        ...(cleanZones.length ? { delivery_zones: JSON.stringify(cleanZones) } : {}),
+      })
       setSuccess(true)
       setTimeout(() => setSuccess(false), 3000)
     } catch (err) {
@@ -841,11 +1093,59 @@ function SettingsTab() {
   return (
     <div className="space-y-6">
     <Card>
-      <CardHeader><CardTitle className="text-base">Meta Conversions API সেটিংস</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="text-base">সাইট পরিচিতি</CardTitle></CardHeader>
       <CardContent>
         {error   && <Alert variant="destructive" className="mb-4"><AlertDescription>{error}</AlertDescription></Alert>}
         {success && <Alert className="mb-4 border-green-200 bg-green-50 text-green-800"><AlertDescription>সেটিংস সফলভাবে সংরক্ষিত হয়েছে।</AlertDescription></Alert>}
 
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="space-y-1.5">
+            <Label htmlFor="site_name">সাইটের নাম</Label>
+            <Input
+              id="site_name"
+              name="site_name"
+              value={settings.site_name}
+              onChange={handleChange}
+              placeholder="আমার শপ"
+            />
+            <p className="text-xs text-muted-foreground">
+              হেডারের লোগো টেক্সট ও ব্রাউজার ট্যাব টাইটেলে দেখাবে।
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <Label>লোগো</Label>
+            <div className="flex items-center gap-4">
+              <label className={`flex cursor-pointer items-center gap-2 rounded-md border border-border px-4 py-2 text-sm hover:border-primary hover:text-primary transition-colors ${logoUploading ? 'opacity-50 pointer-events-none' : ''}`}>
+                {logoUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                লোগো আপলোড
+                <input type="file" accept="image/*" className="hidden"
+                  onChange={e => e.target.files[0] && uploadLogo(e.target.files[0])} />
+              </label>
+              {settings.site_logo_url && (
+                <div className="relative flex h-16 items-center overflow-hidden rounded-xl border border-border bg-muted/30 px-3">
+                  <img src={settings.site_logo_url} alt="" className="h-10 max-w-[140px] object-contain" />
+                  <button type="button" onClick={() => setSettings(p => ({ ...p, site_logo_url: '' }))}
+                    className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] text-white">×</button>
+                </div>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              দিলে হেডারে টেক্সটের বদলে এই লোগো দেখাবে। খালি রাখলে সাইটের নাম টেক্সট আকারে দেখাবে।
+            </p>
+          </div>
+
+          <Button type="submit" disabled={saving} className="gap-2">
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            সেটিংস সংরক্ষণ করুন
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+
+    <Card>
+      <CardHeader><CardTitle className="text-base">Meta Conversions API সেটিংস</CardTitle></CardHeader>
+      <CardContent>
         <form onSubmit={handleSubmit} className="space-y-5">
           <div className="flex items-center justify-between">
             <div>
@@ -856,6 +1156,23 @@ function SettingsTab() {
               checked={settings.meta_capi_enabled === '1'}
               onCheckedChange={checked =>
                 setSettings(prev => ({ ...prev, meta_capi_enabled: checked ? '1' : '0' }))
+              }
+            />
+          </div>
+
+          <Separator />
+
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-medium text-sm">ব্রাউজার Pixel সক্রিয়</p>
+              <p className="text-xs text-muted-foreground">
+                চালু থাকলে ব্রাউজার ও সার্ভার দুই দিক থেকেই একই event_id দিয়ে ইভেন্ট যায় (Meta নিজে ডুপ্লিকেট মিলিয়ে নেয়)। বন্ধ করলে শুধু সার্ভার-সাইড।
+              </p>
+            </div>
+            <Switch
+              checked={settings.meta_browser_pixel_enabled !== '0'}
+              onCheckedChange={checked =>
+                setSettings(prev => ({ ...prev, meta_browser_pixel_enabled: checked ? '1' : '0' }))
               }
             />
           </div>
@@ -935,6 +1252,147 @@ function SettingsTab() {
             />
             <p className="text-xs text-muted-foreground">
               Steadfast পোর্টাল থেকে সংগ্রহ করুন। এখানে সেট করলেই অর্ডার তালিকা থেকে "স্টিডফাস্টে পাঠান" চালু হবে।
+            </p>
+          </div>
+
+          <Button type="submit" disabled={saving} className="gap-2">
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            সেটিংস সংরক্ষণ করুন
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+
+    <Card>
+      <CardHeader><CardTitle className="text-base">টিকার</CardTitle></CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-medium text-sm">টিকার সক্রিয়</p>
+              <p className="text-xs text-muted-foreground">পেজের উপরে স্ক্রলিং বার্তা দেখান/লুকান</p>
+            </div>
+            <Switch
+              checked={settings.ticker_enabled === '1'}
+              onCheckedChange={checked =>
+                setSettings(prev => ({ ...prev, ticker_enabled: checked ? '1' : '0' }))
+              }
+            />
+          </div>
+
+          <Separator />
+
+          <div className="space-y-2">
+            <Label>বার্তাসমূহ</Label>
+            {tickerItems.map((item, i) => (
+              <div key={i} className="flex items-center gap-1.5">
+                <Input
+                  value={item}
+                  onChange={e => updateTickerItem(i, e.target.value)}
+                  placeholder="যেমন: ১৮০০ টাকা অর্ডারে ডেলিভারি চার্জ ফ্রি!"
+                  className="flex-1"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeTickerItem(i)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={addTickerItem}
+              className="flex items-center gap-1.5 text-xs text-primary hover:underline"
+            >
+              <Plus className="h-3.5 w-3.5" /> বার্তা যোগ করুন
+            </button>
+          </div>
+
+          <Button type="submit" disabled={saving} className="gap-2">
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            সেটিংস সংরক্ষণ করুন
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+
+    <Card>
+      <CardHeader><CardTitle className="text-base">হোয়াটসঅ্যাপ ফ্লোটিং বাটন</CardTitle></CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="space-y-1.5">
+            <Label htmlFor="whatsapp_number">হোয়াটসঅ্যাপ নম্বর</Label>
+            <Input
+              id="whatsapp_number"
+              name="whatsapp_number"
+              value={settings.whatsapp_number}
+              onChange={handleChange}
+              placeholder="৮৮০১৭xxxxxxxx (কান্ট্রি কোডসহ, কোনো + বা স্পেস ছাড়া)"
+            />
+            <p className="text-xs text-muted-foreground">
+              খালি রাখলে সাইটে ফ্লোটিং বাটনটি দেখাবে না। নম্বর দিলে পুরো সাইটে (অ্যাডমিন প্যানেল ছাড়া) একটি পালসিং হোয়াটসঅ্যাপ বাটন দেখাবে।
+            </p>
+          </div>
+
+          <Button type="submit" disabled={saving} className="gap-2">
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            সেটিংস সংরক্ষণ করুন
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+
+    <CapiStatusCard />
+
+    <Card>
+      <CardHeader><CardTitle className="text-base">ডেলিভারি এলাকা ও চার্জ</CardTitle></CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {zones.map((z, i) => (
+            <div key={z.id} className="flex items-center gap-2">
+              <Input value={z.label} onChange={e => updateZone(i, 'label', e.target.value)}
+                placeholder="এলাকার নাম (যেমন: ঢাকার ভিতরে)" className="flex-1" />
+              <Input type="number" min="0" step="0.01" value={z.charge}
+                onChange={e => updateZone(i, 'charge', e.target.value)} placeholder="চার্জ" className="w-28" />
+              <button type="button" onClick={() => removeZone(i)} disabled={zones.length <= 1}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground hover:border-destructive hover:text-destructive disabled:opacity-30">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+          <button type="button" onClick={addZone} className="flex items-center gap-1.5 text-sm text-primary hover:underline">
+            <Plus className="h-4 w-4" /> এলাকা যোগ করুন
+          </button>
+          <p className="text-xs text-muted-foreground">
+            চেকআউটে ক্রেতা এলাকা বেছে নেবেন। পণ্যভিত্তিক চার্জ পণ্য এডিটরে প্রতিটি এলাকার জন্য আলাদা দেওয়া যায় (খালি রাখলে এখানকার চার্জ প্রযোজ্য)।
+          </p>
+          <Button type="submit" disabled={saving} className="gap-2">
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            সেটিংস সংরক্ষণ করুন
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+
+    <Card>
+      <CardHeader><CardTitle className="text-base">লো স্টক এলার্ট</CardTitle></CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="space-y-1.5">
+            <Label htmlFor="low_stock_threshold">স্টক থ্রেশহোল্ড</Label>
+            <Input
+              id="low_stock_threshold"
+              name="low_stock_threshold"
+              type="number"
+              min="0"
+              value={settings.low_stock_threshold}
+              onChange={handleChange}
+              placeholder="10"
+            />
+            <p className="text-xs text-muted-foreground">
+              কোনো পণ্যের স্টক এই সংখ্যার সমান বা কম হলে "লো স্টক" হিসেবে দেখানো হবে (ড্যাশবোর্ড ও পণ্য তালিকায়)।
             </p>
           </div>
 
@@ -1115,7 +1573,7 @@ function FooterTab() {
   const [fields, setFields] = useState({
     footer_shop_name: '', footer_tagline: '', footer_address: '',
     footer_phone: '', footer_email: '', footer_facebook: '',
-    footer_twitter: '', footer_instagram: '', footer_copyright: '',
+    footer_twitter: '', footer_instagram: '',
   })
   const [linkItems, setLinkItems] = useState({
     footer_links_info: [], footer_links_support: [], footer_links_policy: [],
@@ -1181,7 +1639,6 @@ function FooterTab() {
             { name: 'footer_address',    label: 'ঠিকানা' },
             { name: 'footer_phone',      label: 'ফোন নম্বর' },
             { name: 'footer_email',      label: 'ইমেইল' },
-            { name: 'footer_copyright',  label: 'কপিরাইট টেক্সট' },
           ].map(f => (
             <div key={f.name} className="space-y-1.5">
               <Label>{f.label}</Label>
@@ -1924,16 +2381,19 @@ function CouponsTab() {
 function OverviewSection() {
   const [orders, setOrders]     = useState([])
   const [products, setProducts] = useState([])
+  const [settings, setSettings] = useState({})
   const [loading, setLoading]   = useState(true)
 
   useEffect(() => {
-    Promise.all([api.getOrders(), api.getProducts()])
-      .then(([o, p]) => { setOrders(o); setProducts(p) })
+    Promise.all([api.getOrders(), api.getProducts(), api.getSettings()])
+      .then(([o, p, s]) => { setOrders(o); setProducts(p); setSettings(s) })
       .finally(() => setLoading(false))
   }, [])
 
-  const totalRevenue = orders.reduce((s, o) => s + parseFloat(o.total || 0), 0)
-  const pending      = orders.filter(o => o.status === 'pending').length
+  const totalRevenue    = orders.reduce((s, o) => s + parseFloat(o.total || 0), 0)
+  const pending         = orders.filter(o => o.status === 'pending').length
+  const lowStockThreshold = parseInt(settings.low_stock_threshold || '10', 10)
+  const lowStockProducts  = products.filter(p => Number(p.stock) <= lowStockThreshold)
 
   // Real revenue/order series — last 7 calendar months, from actual orders
   const monthlyData = useMemo(() => {
@@ -1974,11 +2434,25 @@ function OverviewSection() {
     ? productSales.filter(p => String(p.product_id) === productFilter)
     : productSales
 
+  // Real month-over-month growth — current bucket vs. the one right before it.
+  // Null (not 0%) when there's no previous-month data to compare against, so the
+  // UI can hide the trend line entirely instead of showing a misleading number.
+  function pctTrend(curr, prev) {
+    if (!prev) return null
+    const diff = ((curr - prev) / prev) * 100
+    return `${diff >= 0 ? '+' : ''}${diff.toFixed(1)}%`
+  }
+  const currentMonth  = monthlyData[monthlyData.length - 1]
+  const previousMonth = monthlyData[monthlyData.length - 2]
+  const revenueTrend  = pctTrend(currentMonth.revenue, previousMonth.revenue)
+  const ordersTrend   = pctTrend(currentMonth.orders, previousMonth.orders)
+
   const stats = [
-    { label: 'মোট রেভিনিউ',   value: formatPrice(totalRevenue), icon: DollarSign, color: 'bg-emerald-100 text-emerald-600', trend: '+12.5%' },
-    { label: 'মোট অর্ডার',    value: orders.length,             icon: ShoppingCart, color: 'bg-blue-100 text-blue-600',     trend: '+8.2%'  },
-    { label: 'পণ্যের সংখ্যা', value: products.length,           icon: Package,      color: 'bg-orange-100 text-orange-600', trend: '+2'     },
+    { label: 'মোট রেভিনিউ',   value: formatPrice(totalRevenue), icon: DollarSign, color: 'bg-emerald-100 text-emerald-600', trend: revenueTrend },
+    { label: 'মোট অর্ডার',    value: orders.length,             icon: ShoppingCart, color: 'bg-blue-100 text-blue-600',     trend: ordersTrend  },
+    { label: 'পণ্যের সংখ্যা', value: products.length,           icon: Package,      color: 'bg-orange-100 text-orange-600', trend: null     },
     { label: 'পেন্ডিং',       value: pending,                   icon: Clock,        color: 'bg-yellow-100 text-yellow-600', trend: null     },
+    { label: 'লো স্টক পণ্য',  value: lowStockProducts.length,   icon: AlertTriangle, color: 'bg-red-100 text-red-600',      trend: null     },
   ]
 
   if (loading) return <div className="flex justify-center py-24"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>
@@ -1986,7 +2460,7 @@ function OverviewSection() {
   return (
     <div className="space-y-6">
       {/* KPI cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {stats.map(s => (
           <Card key={s.label} className="border border-border">
             <CardContent className="p-5">
@@ -1995,8 +2469,9 @@ function OverviewSection() {
                   <p className="text-xs font-medium text-muted-foreground">{s.label}</p>
                   <p className="mt-1.5 text-2xl font-black text-foreground">{s.value}</p>
                   {s.trend && (
-                    <p className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-                      <ArrowUpRight className="h-3 w-3" />{s.trend} এই মাসে
+                    <p className={`mt-1 flex items-center gap-1 text-[11px] font-semibold ${s.trend.startsWith('-') ? 'text-red-600' : 'text-emerald-600'}`}>
+                      {s.trend.startsWith('-') ? <ArrowDownRight className="h-3 w-3" /> : <ArrowUpRight className="h-3 w-3" />}
+                      {s.trend} এই মাসে
                     </p>
                   )}
                 </div>
@@ -2197,7 +2672,7 @@ function SalesPopupTab() {
 
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">সাম্প্রতিক বিক্রয় বিজ্ঞপ্তি</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="text-base">সাম্প্রতিক সেলস নোটিফিকেশন</CardTitle></CardHeader>
       <CardContent>
         {error   && <Alert variant="destructive" className="mb-4"><AlertDescription>{error}</AlertDescription></Alert>}
         {success && <Alert className="mb-4 border-green-200 bg-green-50 text-green-800"><AlertDescription>সেটিংস সফলভাবে সংরক্ষিত হয়েছে।</AlertDescription></Alert>}
@@ -2874,6 +3349,265 @@ function ModeratorsTab() {
   )
 }
 
+// ── Audit Log Tab ─────────────────────────────────────────
+const AUDIT_ENTITY_LABELS = {
+  order: 'অর্ডার', product: 'পণ্য', settings: 'সেটিংস', coupon: 'কুপন', moderator: 'মডারেটর',
+}
+
+function AuditLogTab() {
+  const [entries, setEntries]   = useState([])
+  const [total, setTotal]       = useState(0)
+  const [page, setPage]         = useState(1)
+  const [entityType, setEntityType] = useState('')
+  const [loading, setLoading]   = useState(true)
+  const [error, setError]       = useState(null)
+  const pageSize = 25
+
+  useEffect(() => {
+    setLoading(true); setError(null)
+    api.getAuditLog({ page, page_size: pageSize, entity_type: entityType || undefined })
+      .then(res => { setEntries(res.items); setTotal(res.total) })
+      .catch(e => setError(e.message))
+      .finally(() => setLoading(false))
+  }, [page, entityType])
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
+
+  function formatDetails(details) {
+    if (!details) return '—'
+    try {
+      const d = JSON.parse(details)
+      return Object.entries(d).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' · ')
+    } catch { return details }
+  }
+
+  return (
+    <div className="space-y-4">
+      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <p className="text-sm text-muted-foreground">মোট {total}টি এন্ট্রি</p>
+        <select
+          value={entityType}
+          onChange={e => { setEntityType(e.target.value); setPage(1) }}
+          className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+        >
+          <option value="">সব ধরনের</option>
+          {Object.entries(AUDIT_ENTITY_LABELS).map(([key, label]) => (
+            <option key={key} value={key}>{label}</option>
+          ))}
+        </select>
+      </div>
+
+      {loading ? (
+        <div className="flex justify-center py-16"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
+      ) : entries.length === 0 ? (
+        <p className="text-center py-10 text-muted-foreground">কোনো এন্ট্রি নেই।</p>
+      ) : (
+        <div className="rounded-md border overflow-hidden">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>সময়</TableHead>
+                <TableHead>অ্যাডমিন</TableHead>
+                <TableHead>অ্যাকশন</TableHead>
+                <TableHead>বিষয়</TableHead>
+                <TableHead>বিস্তারিত</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {entries.map(e => (
+                <TableRow key={e.id}>
+                  <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{formatDate(e.created_at)}</TableCell>
+                  <TableCell className="font-medium">{e.username}</TableCell>
+                  <TableCell className="font-mono text-xs">{e.action}</TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {AUDIT_ENTITY_LABELS[e.entity_type] || e.entity_type}{e.entity_id ? ` #${e.entity_id}` : ''}
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground max-w-xs truncate" title={formatDetails(e.details)}>
+                    {formatDetails(e.details)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-center gap-2">
+          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>আগে</Button>
+          <span className="text-xs text-muted-foreground">{page} / {totalPages}</span>
+          <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>পরে</Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── Reports Tab ───────────────────────────────────────────
+function toDateInputValue(d) { return d.toISOString().slice(0, 10) }
+
+function ReportsTab() {
+  const [orders, setOrders]     = useState([])
+  const [products, setProducts] = useState([])
+  const [loading, setLoading]   = useState(true)
+  const [error, setError]       = useState(null)
+
+  const today = new Date()
+  const monthAgo = new Date(today.getFullYear(), today.getMonth() - 1, today.getDate())
+  const [dateFrom, setDateFrom] = useState(toDateInputValue(monthAgo))
+  const [dateTo, setDateTo]     = useState(toDateInputValue(today))
+
+  useEffect(() => {
+    setLoading(true); setError(null)
+    Promise.all([api.getOrders(), api.adminGetProducts()])
+      .then(([o, p]) => { setOrders(o); setProducts(p) })
+      .catch(e => setError(e.message))
+      .finally(() => setLoading(false))
+  }, [])
+
+  const costByProductId = useMemo(() => {
+    const map = {}
+    products.forEach(p => { map[p.id] = parseFloat(p.cost_price || 0) })
+    return map
+  }, [products])
+
+  const filteredOrders = useMemo(() => {
+    const from = dateFrom ? new Date(dateFrom + 'T00:00:00') : null
+    const to   = dateTo   ? new Date(dateTo   + 'T23:59:59') : null
+    return orders.filter(o => {
+      const d = new Date(o.created_at)
+      return (!from || d >= from) && (!to || d <= to)
+    })
+  }, [orders, dateFrom, dateTo])
+
+  const revenue    = filteredOrders.reduce((s, o) => s + parseFloat(o.total || 0), 0)
+  const orderCount = filteredOrders.length
+  const aov        = orderCount > 0 ? revenue / orderCount : 0
+
+  // Per-product breakdown — units, revenue, cost, margin, from line items of
+  // orders in range. Uses product-level cost_price only (variant-level cost
+  // overrides aren't rolled into this aggregate report).
+  const productBreakdown = useMemo(() => {
+    const map = {}
+    filteredOrders.forEach(o => {
+      (o.items || []).forEach(item => {
+        const pid = item.product_id
+        if (!map[pid]) map[pid] = { product_id: pid, product_name: item.product_name, qty: 0, revenue: 0, cost: 0 }
+        const lineRevenue = item.quantity * parseFloat(item.price || 0)
+        const lineCost    = item.quantity * (costByProductId[pid] ?? 0)
+        map[pid].qty     += item.quantity
+        map[pid].revenue += lineRevenue
+        map[pid].cost    += lineCost
+      })
+    })
+    return Object.values(map)
+      .map(p => ({ ...p, margin: p.revenue - p.cost }))
+      .sort((a, b) => b.revenue - a.revenue)
+  }, [filteredOrders, costByProductId])
+
+  const totalMargin = productBreakdown.reduce((s, p) => s + p.margin, 0)
+
+  function handleExport() {
+    const summaryRow = {
+      product_name: `সময়কাল: ${dateFrom} — ${dateTo} · মোট রেভিনিউ: ${revenue.toFixed(2)} · মোট অর্ডার: ${orderCount} · গড় অর্ডার মূল্য: ${aov.toFixed(2)} · মোট মার্জিন: ${totalMargin.toFixed(2)}`,
+      qty: '', revenue: '', cost: '', margin: '',
+    }
+    downloadCsv(
+      [...productBreakdown, summaryRow],
+      `sales-report-${dateFrom}-to-${dateTo}.csv`,
+      [
+        { key: 'product_name', label: 'পণ্য' },
+        { key: 'qty',          label: 'বিক্রিত সংখ্যা' },
+        { key: 'revenue',      label: 'রেভিনিউ' },
+        { key: 'cost',         label: 'খরচ' },
+        { key: 'margin',       label: 'মার্জিন' },
+      ]
+    )
+  }
+
+  if (loading) return <div className="flex justify-center py-24"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>
+
+  return (
+    <div className="space-y-6">
+      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+
+      {/* Filters */}
+      <div className="flex items-end gap-3 flex-wrap">
+        <div className="space-y-1.5">
+          <Label className="text-xs">শুরুর তারিখ</Label>
+          <Input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} className="h-9" />
+        </div>
+        <div className="space-y-1.5">
+          <Label className="text-xs">শেষের তারিখ</Label>
+          <Input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} className="h-9" />
+        </div>
+        <Button variant="outline" size="sm" onClick={handleExport} className="gap-1.5">
+          <Download className="h-3.5 w-3.5" />CSV এক্সপোর্ট
+        </Button>
+      </div>
+
+      {/* Summary cards */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { label: 'রেভিনিউ',        value: formatPrice(revenue),   icon: DollarSign,  color: 'bg-emerald-100 text-emerald-600' },
+          { label: 'অর্ডার সংখ্যা',   value: orderCount,             icon: ShoppingCart, color: 'bg-blue-100 text-blue-600'     },
+          { label: 'গড় অর্ডার মূল্য', value: formatPrice(aov),      icon: TrendingUp,  color: 'bg-violet-100 text-violet-600' },
+          { label: 'মোট মার্জিন',     value: formatPrice(totalMargin), icon: DollarSign, color: 'bg-orange-100 text-orange-600' },
+        ].map(s => (
+          <Card key={s.label} className="border border-border">
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">{s.label}</p>
+                  <p className="mt-1.5 text-xl font-black text-foreground">{s.value}</p>
+                </div>
+                <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${s.color}`}>
+                  <s.icon className="h-5 w-5" />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      {/* Per-product breakdown */}
+      <div>
+        <p className="text-sm font-semibold text-foreground mb-2">পণ্য অনুযায়ী বিশ্লেষণ</p>
+        {productBreakdown.length === 0 ? (
+          <p className="text-center py-10 text-muted-foreground">এই সময়কালে কোনো বিক্রি নেই।</p>
+        ) : (
+          <div className="rounded-md border overflow-hidden">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>পণ্য</TableHead>
+                  <TableHead>বিক্রিত সংখ্যা</TableHead>
+                  <TableHead>রেভিনিউ</TableHead>
+                  <TableHead>খরচ</TableHead>
+                  <TableHead>মার্জিন</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {productBreakdown.map(p => (
+                  <TableRow key={p.product_id}>
+                    <TableCell className="font-medium">{p.product_name}</TableCell>
+                    <TableCell>{p.qty}</TableCell>
+                    <TableCell>{formatPrice(p.revenue)}</TableCell>
+                    <TableCell className="text-muted-foreground">{formatPrice(p.cost)}</TableCell>
+                    <TableCell className={p.margin >= 0 ? 'text-emerald-600 font-medium' : 'text-destructive font-medium'}>{formatPrice(p.margin)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 // ── Sliders Tab ───────────────────────────────────────────
 function SliderGroup({ title, hint, items, type, itemLabel, showLink, onAdd, onMove, onDelete, onUpdateLink }) {
   const [saving, setSaving]         = useState(false)
@@ -3139,7 +3873,7 @@ function SlidersTab() {
 
       <SliderGroup
         title="প্রধান স্লাইডার"
-        hint="হোমপেজের হিরো সেকশনে বড় ব্যানার হিসেবে ঘুরতে থাকে"
+        hint="হোমপেজের হিরো সেকশনে বড় ব্যানার হিসেবে ঘুরতে থাকে। সেরা ফলাফলের জন্য ১৬০০×৬০০ পিক্সেল সাইজের ছবি ব্যবহার করুন (অন্য সাইজেও চলবে, কিন্তু এই অনুপাতেই ক্রপ হয়ে দেখাবে)।"
         items={heroSlides}
         type="hero"
         itemLabel="স্লাইড"
@@ -3151,7 +3885,7 @@ function SlidersTab() {
 
       <SliderGroup
         title="সাইড ব্যানার"
-        hint="হোমপেজে মূল স্লাইডারের পাশে সর্বোচ্চ ২টি দেখানো হয় (তালিকার প্রথম ২টি)"
+        hint="হোমপেজে মূল স্লাইডারের পাশে সর্বোচ্চ ২টি দেখানো হয় (তালিকার প্রথম ২টি)। এগুলোও ১৬০০×৬০০ পিক্সেল সাইজের ছবি ব্যবহার করুন (প্রধান স্লাইডারের মতো একই অনুপাত)।"
         items={sideBanners}
         type="side"
         itemLabel="ব্যানার"
@@ -3171,6 +3905,7 @@ const NAV = [
   { id: 'orders',      label: 'অর্ডারসমূহ',  Icon: ShoppingCart    },
   { id: 'customers',   label: 'কাস্টমার লিস্ট', Icon: Users            },
   { id: 'products',    label: 'পণ্যসমূহ',    Icon: Package          },
+  { id: 'landing',     label: 'ল্যান্ডিং পেজ', Icon: Rocket,        adminOnly: true },
   { id: 'categories',  label: 'ক্যাটাগরি',   Icon: LayoutGrid,       adminOnly: true },
   { id: 'pages',       label: 'পেজসমূহ',     Icon: FileText,         adminOnly: true },
   { id: 'sliders',     label: 'স্লাইডার',    Icon: SlidersHorizontal, adminOnly: true },
@@ -3179,13 +3914,16 @@ const NAV = [
   { id: 'settings',    label: 'সেটিংস',     Icon: Settings,         adminOnly: true },
   { id: 'fraud',       label: 'ফ্রড প্রিভেনশন', Icon: Shield,       adminOnly: true },
   { id: 'coupons',     label: 'কুপন কোড',    Icon: Ticket,           adminOnly: true },
-  { id: 'sales_popup', label: 'বিক্রয় বিজ্ঞপ্তি', Icon: Bell,       adminOnly: true },
+  { id: 'sales_popup', label: 'সেলস নোটিফিকেশন', Icon: Bell,       adminOnly: true },
+  { id: 'users',       label: 'ইউজার ম্যানেজমেন্ট', Icon: Users,   superOnly: true },
   { id: 'moderators',  label: 'মডারেটর',     Icon: UserCog,          adminOnly: true },
+  { id: 'audit_log',   label: 'অডিট লগ',     Icon: History,          adminOnly: true },
+  { id: 'reports',     label: 'রিপোর্ট',      Icon: TrendingUp,       adminOnly: true },
 ]
 
 // ── Dashboard Shell ───────────────────────────────────────
 export default function Dashboard() {
-  const { logout, isAdmin, role } = useAuth()
+  const { logout, isAdmin, isSuperadmin } = useAuth()
   const navigate   = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const active = searchParams.get('tab') || 'overview'
@@ -3200,7 +3938,7 @@ export default function Dashboard() {
 
   function handleLogout() { logout(); navigate('/admin', { replace: true }) }
 
-  const visibleNav = NAV.filter(n => isAdmin || !n.adminOnly)
+  const visibleNav = NAV.filter(n => n.superOnly ? isSuperadmin : isAdmin || !n.adminOnly)
   const currentNav = visibleNav.find(n => n.id === active)
 
   const sections = {
@@ -3208,6 +3946,8 @@ export default function Dashboard() {
     orders:     <OrdersTab />,
     customers:  <CustomersTab />,
     products:   <ProductsTab />,
+    landing:    <LandingPagesTab />,
+    users:      <UsersTab />,
     categories: <CategoriesTab />,
     sliders:    <SlidersTab />,
     pages:      <PagesTab />,
@@ -3218,6 +3958,8 @@ export default function Dashboard() {
     coupons:    <CouponsTab />,
     sales_popup: <SalesPopupTab />,
     moderators: <ModeratorsTab />,
+    audit_log:  <AuditLogTab />,
+    reports:    <ReportsTab />,
   }
 
   return (
@@ -3299,7 +4041,7 @@ export default function Dashboard() {
                 <span className="rounded-full bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">মডারেটর</span>
               )}
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">
-                {isAdmin ? 'A' : 'M'}
+                {isSuperadmin ? 'S' : isAdmin ? 'A' : 'M'}
               </div>
             </div>
           </div>

@@ -192,34 +192,57 @@ function SearchBar({ isMobile = false }) {
   )
 }
 
-const MARQUEE_ITEMS = [
-  '১৮০০ টাকা অর্ডারে ডেলিভারি চার্জ ফ্রি!',
-  'মাত্র ২৫০০ টাকা অর্ডারে ২৫০ গ্রাম হাতে তৈরি লাল চিনি এবং ডেলিভারি চার্জ ফ্রি!',
-  'মাত্র ৩৫০০ টাকা অর্ডারে ৫০০ গ্রাম হাতে তৈরি লাল চিনি এবং ডেলিভারি চার্জ ফ্রি!',
-  // TODO: ৳৫০০০ তালিকা এখনো সম্পূর্ণ নয় — বাকি অংশ পাঠালে যোগ করে দেব।
-  // 'মাত্র ৫০০০ টাকা অর্ডারে ৫০০ গ্রাম হাতে তৈরি লাল চিনি, ২৫০ গ্রাম ...',
-]
-const MARQUEE_TEXT = MARQUEE_ITEMS.join('   🔥   ')
+// How long each single ticker message stays on screen before the next one
+// slides in.
+const TICKER_SLIDE_MS = 4000
 
 function MarqueeBar() {
+  const [ticker, setTicker] = useState(null)
+  const [index, setIndex]   = useState(0)
+
+  useEffect(() => {
+    api.getTicker().then(setTicker).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    const items = ticker?.items || []
+    if (items.length < 2) return
+    const timer = setInterval(() => setIndex(i => (i + 1) % items.length), TICKER_SLIDE_MS)
+    return () => clearInterval(timer)
+  }, [ticker])
+
+  if (!ticker || ticker.enabled === '0' || !(ticker.items || []).length) return null
+
   return (
-    <div className="w-full overflow-hidden bg-black py-1.5">
-      <div className="flex w-max animate-marquee whitespace-nowrap">
-        <span className="px-6 text-xs font-medium text-white sm:text-sm">{MARQUEE_TEXT}</span>
-        <span className="px-6 text-xs font-medium text-white sm:text-sm" aria-hidden="true">{MARQUEE_TEXT}</span>
-      </div>
+    <div className="relative h-8 w-full overflow-hidden bg-black">
+      <span
+        key={index}
+        className="absolute inset-0 flex items-center justify-center truncate px-8 text-center text-xs font-medium text-white animate-in fade-in slide-in-from-bottom-2 duration-500 sm:text-sm"
+      >
+        {ticker.items[index]}
+      </span>
     </div>
   )
 }
 
 export default function Header() {
+  const [contact, setContact] = useState({ phone: '', email: '' })
   const { items } = useCart()
   const count    = items.reduce((s, i) => s + i.quantity, 0)
   const { count: wishCount } = useWishlist()
   const location = useLocation()
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [site, setSite] = useState({ name: 'আমার শপ', logo_url: '' })
 
   useEffect(() => { setDrawerOpen(false) }, [location.pathname])
+
+  useEffect(() => {
+    api.getSite().then(data => {
+      setSite(data)
+      if (data.name) document.title = data.name
+    }).catch(() => {})
+    api.getFooter().then(d => setContact({ phone: d.footer_phone || '', email: d.footer_email || '' })).catch(() => {})
+  }, [])
 
   return (
     <>
@@ -230,12 +253,16 @@ export default function Header() {
         <div className="hidden sm:block border-b border-border">
           <div className="mx-auto flex h-9 max-w-6xl items-center justify-between px-4 text-xs text-muted-foreground">
             <div className="flex items-center gap-5">
-              <a href="tel:+8801713429060" className="flex items-center gap-1.5 hover:text-primary transition-colors">
-                <Phone className="h-3 w-3" />+8801713429060
-              </a>
-              <a href="mailto:care@amarshop.com.bd" className="flex items-center gap-1.5 hover:text-primary transition-colors">
-                <Mail className="h-3 w-3" />care@amarshop.com.bd
-              </a>
+              {contact.phone && (
+                <a href={`tel:${contact.phone.replace(/\s+/g, '')}`} className="flex items-center gap-1.5 hover:text-primary transition-colors">
+                  <Phone className="h-3 w-3" />{contact.phone}
+                </a>
+              )}
+              {contact.email && (
+                <a href={`mailto:${contact.email}`} className="flex items-center gap-1.5 hover:text-primary transition-colors">
+                  <Mail className="h-3 w-3" />{contact.email}
+                </a>
+              )}
             </div>
             <Link to="/track-order" className="flex items-center gap-1.5 hover:text-primary transition-colors">
               <Package className="h-3 w-3" />অর্ডার ট্র্যাক করুন
@@ -254,8 +281,10 @@ export default function Header() {
                 <Menu className="h-5 w-5" />
               </button>
 
-              <Link to="/" className="absolute left-1/2 -translate-x-1/2 text-lg font-bold text-foreground hover:text-primary transition-colors">
-                আমার শপ
+              <Link to="/" className="absolute left-1/2 -translate-x-1/2 flex items-center text-lg font-bold text-foreground hover:text-primary transition-colors">
+                {site.logo_url
+                  ? <img src={site.logo_url} alt={site.name} className="h-11 max-w-[180px] object-contain" />
+                  : site.name}
               </Link>
 
               <Link to="/wishlist" aria-label={`পছন্দের তালিকা, ${wishCount}টি পণ্য`}
@@ -286,8 +315,10 @@ export default function Header() {
 
             {/* Desktop: [logo] [search] [cart] */}
             <div className="hidden sm:flex h-16 items-center gap-4">
-              <Link to="/" className="shrink-0 text-xl font-bold text-foreground hover:text-primary transition-colors">
-                আমার শপ
+              <Link to="/" className="shrink-0 flex items-center text-xl font-bold text-foreground hover:text-primary transition-colors">
+                {site.logo_url
+                  ? <img src={site.logo_url} alt={site.name} className="h-12 max-w-[220px] object-contain" />
+                  : site.name}
               </Link>
               <div className="flex flex-1">
                 <SearchBar />
@@ -340,17 +371,6 @@ export default function Header() {
                 )
               })}
             </nav>
-            <div className="border-t border-border px-4 py-4 space-y-2 text-xs text-muted-foreground">
-              <Link to="/track-order" className="flex items-center gap-2 hover:text-primary transition-colors">
-                <Package className="h-3.5 w-3.5" />অর্ডার ট্র্যাক করুন
-              </Link>
-              <a href="tel:+8801713429060" className="flex items-center gap-2 hover:text-primary transition-colors">
-                <Phone className="h-3.5 w-3.5" />+8801713429060
-              </a>
-              <a href="mailto:care@amarshop.com.bd" className="flex items-center gap-2 hover:text-primary transition-colors">
-                <Mail className="h-3.5 w-3.5" />care@amarshop.com.bd
-              </a>
-            </div>
           </div>
         </div>
       )}

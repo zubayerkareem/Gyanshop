@@ -10,7 +10,8 @@ function renderTemplate(template, { customer, product }) {
 
 export default function SalesPopup() {
   const { pathname } = useLocation()
-  const isAdmin = pathname.startsWith('/admin')
+  // Hidden in the admin panel and on landing pages (they stay distraction-free).
+  const isAdmin = pathname.startsWith('/admin') || pathname.startsWith('/lp')
 
   const [config, setConfig]   = useState(null) // { template, interval_seconds, display_seconds, sales }
   const [index, setIndex]     = useState(0)

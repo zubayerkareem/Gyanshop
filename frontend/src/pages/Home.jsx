@@ -28,7 +28,7 @@ function HeroCarousel({ slides }) {
   const go = useCallback((dir) => { setActive(a => (a + dir + n) % n); startTimer() }, [n, startTimer])
 
   return (
-    <div className="relative h-full w-full select-none overflow-hidden rounded-2xl bg-muted">
+    <div className="relative h-full w-full select-none overflow-hidden rounded-lg bg-muted">
       {slides.map((slide, i) => {
         const vid = getYouTubeId(slide.video_url)
         return (
@@ -119,7 +119,7 @@ function SideBanner({ banner, className = '' }) {
       draggable={false}
     />
   )
-  const wrapperClass = `group block overflow-hidden rounded-2xl bg-muted ${className}`
+  const wrapperClass = `group block overflow-hidden rounded-lg bg-muted ${className}`
 
   if (!banner.target_url) return <div className={wrapperClass}>{inner}</div>
   if (banner.target_url.startsWith('/')) {
@@ -138,15 +138,18 @@ function HeroSection({ heroSlides, sideBanners }) {
 
   return (
     <section className="w-full py-6">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[7fr_3fr] sm:h-[420px]">
-        <div className="h-[220px] sm:h-full">
+      {/* Main banner is always shown at a fixed 1600:600 ratio (not a fixed
+          pixel height) so it crops the same way at every viewport width
+          instead of the visible frame shape shifting with screen size. */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[7fr_3fr] sm:items-stretch">
+        <div className="aspect-[1600/600]">
           <HeroCarousel slides={heroSlides} />
         </div>
 
         {sideBanners.length > 0 && (
-          <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-col sm:h-full">
+          <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-col">
             {sideBanners.map(banner => (
-              <SideBanner key={banner.id} banner={banner} className="aspect-square sm:aspect-auto sm:flex-1" />
+              <SideBanner key={banner.id} banner={banner} className="aspect-[1600/600] sm:aspect-auto sm:flex-1" />
             ))}
           </div>
         )}
@@ -208,22 +211,20 @@ export default function Home() {
             <h2 className="text-sm font-semibold uppercase tracking-widest text-muted-foreground">ক্যাটাগরি</h2>
             <div className="h-px flex-1 bg-border" />
           </div>
-          <div className={`grid gap-3 ${categories.length <= 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3 sm:grid-cols-6'}`}>
+          <div className="flex flex-wrap justify-center gap-4">
             {categories.map(cat => (
               <Link
                 key={cat.id}
                 to={`/shop?cat=${cat.id}`}
-                className="group flex flex-col items-center gap-2.5 rounded-xl border border-border bg-card p-3 transition-all hover:border-primary hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="group flex w-24 sm:w-28 flex-col items-center gap-2 focus-visible:outline-none"
               >
-                <div className="h-14 w-14 overflow-hidden rounded-lg bg-muted border border-border group-hover:border-primary/30 transition-colors">
+                <div className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl border border-border bg-muted p-3 transition-colors group-hover:border-primary group-focus-visible:ring-2 group-focus-visible:ring-ring">
                   {cat.image_url
-                    ? <img src={cat.image_url} alt={cat.name} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300" />
-                    : <div className="flex h-full items-center justify-center">
-                        <LayoutGrid className="h-6 w-6 text-muted-foreground/40 group-hover:text-primary transition-colors" />
-                      </div>
+                    ? <img src={cat.image_url} alt={cat.name} className="h-full w-full object-contain group-hover:scale-105 transition-transform duration-300" />
+                    : <LayoutGrid className="h-6 w-6 text-muted-foreground/40 group-hover:text-primary transition-colors" />
                   }
                 </div>
-                <span className="text-xs font-semibold text-foreground group-hover:text-primary transition-colors leading-tight text-center">{cat.name}</span>
+                <span className="text-center text-[11px] font-semibold leading-tight text-foreground transition-colors group-hover:text-primary sm:text-xs line-clamp-1">{cat.name}</span>
               </Link>
             ))}
           </div>

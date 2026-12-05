@@ -1,7 +1,7 @@
 <?php
 defined('APP_RUNNING') or die('Direct access forbidden');
 
-require_auth();
+$user = require_auth();
 
 $db     = get_db();
 $method = strtoupper($_SERVER['REQUEST_METHOD']);
@@ -47,7 +47,9 @@ if ($method === 'POST') {
             $c['code'], $c['discount_type'], $c['discount_value'],
             $c['min_order_amount'], $c['max_uses'], $c['active'], $c['expires_at'],
         ]);
-        json_response(['id' => (int) $db->lastInsertId()], 201);
+        $newId = (int) $db->lastInsertId();
+        log_audit($user, 'coupon.create', 'coupon', $newId, ['code' => $c['code']]);
+        json_response(['id' => $newId], 201);
     } catch (\PDOException $e) {
         json_error('Coupon code already exists');
     }
@@ -72,6 +74,7 @@ if ($method === 'PUT') {
             $c['min_order_amount'], $c['max_uses'], $c['active'], $c['expires_at'],
             $id,
         ]);
+        log_audit($user, 'coupon.update', 'coupon', $id, ['code' => $c['code']]);
         json_response(['success' => true]);
     } catch (\PDOException $e) {
         json_error('Coupon code already exists');
@@ -84,6 +87,7 @@ if ($method === 'DELETE') {
 
     $stmt = $db->prepare('DELETE FROM coupons WHERE id=?');
     $stmt->execute([$id]);
+    log_audit($user, 'coupon.delete', 'coupon', $id);
     json_response(['success' => true]);
 }
 

@@ -4,7 +4,9 @@ import { useCart } from '@/context/CartContext'
 import { api } from '@/lib/api'
 import { formatPrice } from '@/lib/utils'
 import { getDeviceId } from '@/lib/deviceId'
-import { initMetaPixel, trackEvent } from '@/lib/metaPixel'
+import { calculateCartDelivery } from '@/lib/delivery'
+import { trackEvent, firePurchase } from '@/lib/metaPixel'
+import { getFbp, getFbc } from '@/lib/metaIds'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -13,23 +15,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2, Trash2 } from 'lucide-react'
-
-// Fires the browser-side Meta Pixel Purchase event, deduped against the
-// server-side CAPI Purchase event (fired from backend/api/orders.php) via
-// the shared event_id the server returns. The base pixel script is already
-// loaded app-wide (see lib/metaPixel.js), but we still await initMetaPixel()
-// here in case this is the very first page the visitor lands on.
-async function fireMetaPixelPurchase({ eventId, value, contents }) {
-  const pixelId = await initMetaPixel()
-  if (!pixelId || typeof window.fbq !== 'function') return
-
-  window.fbq('track', 'Purchase', {
-    currency: 'BDT',
-    value,
-    contents,
-    content_type: 'product',
-  }, { eventID: eventId })
-}
 
 export default function Checkout() {
   const { items, removeItem, clearCart, total } = useCart()
@@ -44,19 +29,25 @@ export default function Checkout() {
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState(null)
 
-  const [shipping, setShipping] = useState({ delivery_charge_amount: 0, free_delivery_threshold: 0 })
+  const [zones, setZones] = useState([])
+  const [zoneId, setZoneId] = useState('')
   const [couponInput, setCouponInput]     = useState('')
   const [couponApplied, setCouponApplied] = useState(null) // { code, discount_amount } | null
   const [couponMessage, setCouponMessage] = useState(null)
   const [couponChecking, setCouponChecking] = useState(false)
 
   useEffect(() => {
-    api.getShipping().then(setShipping).catch(() => {})
+    api.getShipping().then(d => {
+      const z = Array.isArray(d.zones) ? d.zones : []
+      setZones(z)
+      setZoneId(prev => prev || z[0]?.id || '')
+    }).catch(() => {})
   }, [])
 
   const discount   = couponApplied?.discount_amount || 0
   const netTotal    = Math.max(0, total - discount)
-  const deliveryEstimate = netTotal >= shipping.free_delivery_threshold ? 0 : shipping.delivery_charge_amount
+  const zone = zones.find(z => z.id === zoneId) || zones[0]
+  const { baseCharge, charge: deliveryEstimate, freeByProduct } = calculateCartDelivery(items, zone)
   const grandTotal  = netTotal + deliveryEstimate
 
   async function handleApplyCoupon() {
@@ -96,7 +87,9 @@ export default function Checkout() {
         currency:     'BDT',
         value:        total,
         content_type: 'product',
-        contents:     items.map(i => ({ id: String(i.product_id), quantity: i.quantity })),
+        content_ids:  items.map(i => String(i.product_id)),
+        num_items:    items.reduce((n, i) => n + i.quantity, 0),
+        contents:     items.map(i => ({ id: String(i.product_id), quantity: i.quantity, item_price: i.price })),
       },
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -118,6 +111,10 @@ export default function Checkout() {
         ...form,
         device_id: getDeviceId(),
         coupon_code: couponApplied?.code || undefined,
+        delivery_zone: zone?.id,
+        fbp: getFbp(),
+        fbc: getFbc(),
+        event_source_url: window.location.href,
         items: items.map(i => ({
           product_id: i.product_id,
           variant_id: i.variant_id || undefined,
@@ -131,12 +128,8 @@ export default function Checkout() {
         delivery_charge: serverDelivery, discount_amount: serverDiscount,
       } = await api.createOrder(body)
 
-      // Browser-side Pixel event (deduped with server CAPI via event_id)
-      await fireMetaPixelPurchase({
-        eventId:  event_id,
-        value:    serverTotal,
-        contents: items.map(i => ({ id: String(i.product_id), quantity: i.quantity })),
-      })
+      // Browser half of the Purchase pair — same event_id the server already queued.
+      firePurchase({ eventId: event_id, value: serverTotal, items })
 
       clearCart()
       navigate('/order-success', {
@@ -164,102 +157,17 @@ export default function Checkout() {
     )
   }
 
+  const fieldClass = 'rounded-[8px] border-transparent shadow-[inset_0_0_0_1px_#dedede] focus-visible:shadow-[inset_0_0_0_2px_hsl(var(--primary))] focus-visible:ring-0 focus-visible:ring-offset-0'
+
   return (
     <div className="container mx-auto max-w-5xl px-4 py-10">
       <h1 className="text-2xl font-bold mb-8">চেকআউট</h1>
 
-      <div className="grid gap-8 lg:grid-cols-2">
-        {/* Order summary */}
-        <Card>
-          <CardHeader>
-            <CardTitle>অর্ডার সারসংক্ষেপ</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {items.map(item => (
-              <div key={`${item.product_id}-${item.variant_id ?? 'base'}`} className="flex items-center gap-3">
-                <div className="flex-1 min-w-0">
-                  <p className="font-medium truncate">{item.product_name}</p>
-                  {item.variant_label && (
-                    <p className="text-xs text-muted-foreground">{item.variant_label}</p>
-                  )}
-                  <p className="text-sm text-muted-foreground">
-                    {formatPrice(item.price)} × {item.quantity}
-                  </p>
-                </div>
-                <p className="font-semibold shrink-0">{formatPrice(item.price * item.quantity)}</p>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0 text-destructive hover:text-destructive"
-                  onClick={() => removeItem(item.product_id, item.variant_id)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </div>
-            ))}
-
-            <Separator />
-
-            {/* Coupon */}
-            <div className="space-y-1.5">
-              {couponApplied ? (
-                <div className="flex items-center justify-between rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
-                  <span className="font-medium text-primary">কুপন প্রয়োগ হয়েছে: {couponApplied.code}</span>
-                  <button type="button" onClick={handleRemoveCoupon} className="text-xs text-muted-foreground hover:text-destructive transition-colors">
-                    সরান
-                  </button>
-                </div>
-              ) : (
-                <div className="flex gap-2">
-                  <Input
-                    placeholder="কুপন কোড"
-                    value={couponInput}
-                    onChange={e => setCouponInput(e.target.value)}
-                  />
-                  <Button type="button" variant="outline" onClick={handleApplyCoupon} disabled={couponChecking || !couponInput.trim()}>
-                    {couponChecking ? <Loader2 className="h-4 w-4 animate-spin" /> : 'প্রয়োগ করুন'}
-                  </Button>
-                </div>
-              )}
-              {couponMessage && <p className="text-xs text-destructive">{couponMessage}</p>}
-            </div>
-
-            <Separator />
-
-            <div className="space-y-1.5 text-sm">
-              <div className="flex justify-between text-muted-foreground">
-                <span>সাবটোটাল</span>
-                <span>{formatPrice(total)}</span>
-              </div>
-              {discount > 0 && (
-                <div className="flex justify-between text-primary">
-                  <span>কুপন ছাড়</span>
-                  <span>−{formatPrice(discount)}</span>
-                </div>
-              )}
-              <div className="flex justify-between text-muted-foreground">
-                <span>ডেলিভারি চার্জ</span>
-                <span>{deliveryEstimate === 0 ? 'ফ্রি' : formatPrice(deliveryEstimate)}</span>
-              </div>
-              {deliveryEstimate > 0 && shipping.free_delivery_threshold > 0 && (
-                <p className="text-xs text-muted-foreground">
-                  আরও {formatPrice(shipping.free_delivery_threshold - netTotal)} অর্ডার করলে ফ্রি ডেলিভারি!
-                </p>
-              )}
-            </div>
-
-            <Separator />
-            <div className="flex justify-between font-bold text-lg">
-              <span>মোট</span>
-              <span className="text-primary">{formatPrice(grandTotal)}</span>
-            </div>
-          </CardContent>
-        </Card>
-
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         {/* Customer form */}
-        <Card>
+        <Card className="rounded-[12px]">
           <CardHeader>
-            <CardTitle>ডেলিভারি তথ্য</CardTitle>
+            <CardTitle className="text-lg font-semibold">ডেলিভারি তথ্য</CardTitle>
           </CardHeader>
           <CardContent>
             {error && (
@@ -278,6 +186,7 @@ export default function Checkout() {
                   required
                   value={form.customer_name}
                   onChange={handleChange}
+                  className={fieldClass}
                 />
               </div>
 
@@ -291,6 +200,7 @@ export default function Checkout() {
                   required
                   value={form.customer_phone}
                   onChange={handleChange}
+                  className={fieldClass}
                 />
               </div>
 
@@ -303,6 +213,7 @@ export default function Checkout() {
                   placeholder="example@email.com"
                   value={form.customer_email}
                   onChange={handleChange}
+                  className={fieldClass}
                 />
               </div>
 
@@ -316,14 +227,137 @@ export default function Checkout() {
                   rows={4}
                   value={form.address}
                   onChange={handleChange}
+                  className={fieldClass}
                 />
               </div>
 
-              <Button type="submit" size="lg" className="w-full gap-2" disabled={loading}>
+              {freeByProduct && (
+                <div className="flex items-center justify-between rounded-[8px] border border-black bg-black/5 px-3 py-2.5 text-sm">
+                  <span>ডেলিভারি</span>
+                  <span className="font-semibold">ফ্রি ডেলিভারি</span>
+                </div>
+              )}
+
+              {!freeByProduct && zones.length > 0 && (
+                <div className="space-y-1.5">
+                  <Label>ডেলিভারি এলাকা *</Label>
+                  <div className="grid gap-2">
+                    {zones.map(z => (
+                      <label key={z.id}
+                        className={`flex cursor-pointer items-center justify-between rounded-[8px] border px-3 py-2.5 text-sm ${zone?.id === z.id ? 'border-black bg-black/5' : 'border-[#dedede]'}`}>
+                        <span className="flex items-center gap-2">
+                          <input type="radio" name="delivery_zone" value={z.id}
+                            checked={zone?.id === z.id} onChange={() => setZoneId(z.id)}
+                            className="h-4 w-4 accent-black" />
+                          {z.label}
+                        </span>
+                        <span className="font-medium">{formatPrice(calculateCartDelivery(items, z).charge)}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <Button type="submit" size="lg" className="w-full gap-2 rounded-[8px]" disabled={loading}>
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                 অর্ডার নিশ্চিত করুন
               </Button>
             </form>
+          </CardContent>
+        </Card>
+
+        {/* Order summary */}
+        <Card className="rounded-[12px] border-[#dedede] bg-[#f5f5f5] lg:sticky lg:top-6 lg:self-start">
+          <CardHeader>
+            <CardTitle className="text-lg font-semibold">অর্ডার সারসংক্ষেপ</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {items.map(item => (
+              <div key={`${item.product_id}-${item.variant_id ?? 'base'}`} className="flex items-center gap-3">
+                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-[8px] border border-[#dedede] bg-white">
+                  {item.image_url && (
+                    <img src={item.image_url} alt={item.product_name} className="h-full w-full object-cover" />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-medium truncate">{item.product_name}</p>
+                  {item.variant_label && (
+                    <p className="text-xs text-[#707070]">{item.variant_label}</p>
+                  )}
+                  <p className="text-sm text-[#707070]">
+                    {formatPrice(item.price)} × {item.quantity}
+                  </p>
+                </div>
+                <p className="font-semibold shrink-0">{formatPrice(item.price * item.quantity)}</p>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0 text-destructive hover:text-destructive"
+                  onClick={() => removeItem(item.product_id, item.variant_id)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </div>
+            ))}
+
+            <Separator className="bg-[#dedede]" />
+
+            {/* Coupon */}
+            <div className="space-y-1.5">
+              {couponApplied ? (
+                <div className="flex items-center justify-between rounded-[8px] border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+                  <span className="font-medium text-primary">কুপন প্রয়োগ হয়েছে: {couponApplied.code}</span>
+                  <button type="button" onClick={handleRemoveCoupon} className="text-xs text-[#707070] hover:text-destructive transition-colors">
+                    সরান
+                  </button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="কুপন কোড"
+                    value={couponInput}
+                    onChange={e => setCouponInput(e.target.value)}
+                    className={`${fieldClass} min-w-0 bg-white`}
+                  />
+                  <Button type="button" variant="outline" className="rounded-[8px]" onClick={handleApplyCoupon} disabled={couponChecking || !couponInput.trim()}>
+                    {couponChecking ? <Loader2 className="h-4 w-4 animate-spin" /> : 'প্রয়োগ করুন'}
+                  </Button>
+                </div>
+              )}
+              {couponMessage && <p className="text-xs text-destructive">{couponMessage}</p>}
+            </div>
+
+            <Separator className="bg-[#dedede]" />
+
+            <div className="space-y-1.5 text-sm">
+              <div className="flex justify-between text-[#707070]">
+                <span>সাবটোটাল</span>
+                <span>{formatPrice(total)}</span>
+              </div>
+              {discount > 0 && (
+                <div className="flex justify-between text-primary">
+                  <span>কুপন ছাড়</span>
+                  <span>−{formatPrice(discount)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-[#707070]">
+                <span>ডেলিভারি চার্জ{!freeByProduct && zone ? ` (${zone.label})` : ''}</span>
+                {deliveryEstimate === 0 && baseCharge > 0 ? (
+                  <span className="flex items-center gap-1.5">
+                    <span className="line-through">{formatPrice(baseCharge)}</span>
+                    <span className="font-semibold text-black">ফ্রি</span>
+                  </span>
+                ) : (
+                  <span>{deliveryEstimate === 0 ? 'ফ্রি' : formatPrice(deliveryEstimate)}</span>
+                )}
+              </div>
+            </div>
+
+            <Separator className="bg-[#dedede]" />
+            <div className="flex justify-between font-bold text-lg">
+              <span className="text-black">মোট</span>
+              <span className="text-black">{formatPrice(grandTotal)}</span>
+            </div>
           </CardContent>
         </Card>
       </div>

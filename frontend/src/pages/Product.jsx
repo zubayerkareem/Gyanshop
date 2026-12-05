@@ -1,6 +1,8 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { api } from '@/lib/api'
+import { trackEvent } from '@/lib/metaPixel'
 import { useCart } from '@/context/CartContext'
 import { useWishlist } from '@/context/WishlistContext'
 import { formatPrice } from '@/lib/utils'
@@ -26,14 +28,6 @@ const FEATURES = [
   { label: 'দ্রুত শিপমেন্ট' },
 ]
 
-const WHY_US = [
-  'সরাসরি কারখানা থেকে — মধ্যস্থতাকারী নেই, তাই দাম কম',
-  'প্রতিটি পণ্য শিপমেন্টের আগে কোয়ালিটি চেক করা হয়',
-  'ক্যাশ অন ডেলিভারি — পণ্য দেখে তারপর পেমেন্ট',
-  '৭ দিনের রিটার্ন গ্যারান্টি, কোনো প্রশ্ন নেই',
-  'সাইজ ভুল হলে বিনামূল্যে এক্সচেঞ্জ করে দেওয়া হয়',
-]
-
 const REVIEWS = [
   { name: 'রাহেলা বেগম',    location: 'ঢাকা',      rating: 5, ago: '২ দিন আগে',    text: 'অসাধারণ মানের পণ্য! কাপড়ের কোয়ালিটি এবং ডেলিভারি দুটোই চমৎকার। বারবার কিনতে চাই।' },
   { name: 'মো. করিম',       location: 'চট্টগ্রাম', rating: 5, ago: '১ সপ্তাহ আগে', text: 'দাম অনুযায়ী মান অনেক ভালো। রং এখনো একদম ঠিক আছে। পরিবারের সবাই পছন্দ করেছে।' },
@@ -43,7 +37,7 @@ const REVIEWS = [
   { name: 'আরিফুল হক',      location: 'বরিশাল',    rating: 5, ago: '১ মাস আগে',    text: 'সত্যিকারের মানসম্পন্ন পণ্য। দাম দিয়ে পুরো মূল্য পাওয়া গেছে। আবার অর্ডার দিয়েছি।' },
 ]
 
-const FAQS = [
+const DEFAULT_FAQS = [
   { q: 'ডেলিভারি কতদিনে পাবো?',        a: 'ঢাকায় ১-২ দিন, ঢাকার বাইরে ৩-৫ কার্যদিবসে ডেলিভারি পৌঁছায়।' },
   { q: 'ক্যাশ অন ডেলিভারি আছে কি?',    a: 'হ্যাঁ! সারা বাংলাদেশে ক্যাশ অন ডেলিভারি সুবিধা পাওয়া যায়।' },
   { q: 'পণ্য ফেরত দেওয়া কি সম্ভব?',   a: 'পণ্য পাওয়ার ৭ দিনের মধ্যে যেকোনো সমস্যায় রিটার্ন বা এক্সচেঞ্জ করা যাবে।' },
@@ -67,13 +61,25 @@ const USP_ICON_MAP = {
 function ProductGallery({ images, productName, focusImage }) {
   const [active, setActive]     = useState(0)
   const [lightbox, setLightbox] = useState(false)
-  const sliderRef = useRef(null)
+  const autoTimer = useRef(null)
 
   useEffect(() => {
     if (!focusImage) return
     const idx = images.indexOf(focusImage)
     if (idx >= 0) setActive(idx)
-  }, [focusImage, images])
+  }, [focusImage]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const startAutoSlide = useCallback(() => {
+    clearInterval(autoTimer.current)
+    if (images.length > 1 && !lightbox) {
+      autoTimer.current = setInterval(() => setActive(a => (a + 1) % images.length), 4000)
+    }
+  }, [images.length, lightbox])
+
+  useEffect(() => {
+    startAutoSlide()
+    return () => clearInterval(autoTimer.current)
+  }, [startAutoSlide])
 
   useEffect(() => {
     if (!lightbox) return
@@ -88,14 +94,7 @@ function ProductGallery({ images, productName, focusImage }) {
 
   function goTo(i) {
     setActive(i)
-    if (sliderRef.current) {
-      sliderRef.current.scrollTo({ left: i * sliderRef.current.clientWidth, behavior: 'smooth' })
-    }
-  }
-
-  function handleScroll() {
-    if (!sliderRef.current) return
-    setActive(Math.round(sliderRef.current.scrollLeft / sliderRef.current.clientWidth))
+    startAutoSlide()
   }
 
   if (images.length === 0) {
@@ -108,31 +107,30 @@ function ProductGallery({ images, productName, focusImage }) {
 
   return (
     <>
-      {/* ── Mobile: scroll-snap slider ──── */}
+      {/* ── Mobile: auto-sliding main image + grid ──── */}
       <div className="lg:hidden">
-        <div
-          ref={sliderRef}
-          onScroll={handleScroll}
-          className="no-scrollbar flex overflow-x-auto rounded-xl"
-          style={{ scrollSnapType: 'x mandatory', WebkitOverflowScrolling: 'touch' }}
+        <button
+          type="button"
+          onClick={() => setLightbox(true)}
+          className="aspect-square w-full overflow-hidden rounded-xl border border-border bg-muted"
         >
-          {images.map((img, i) => (
-            <button
-              key={i}
-              type="button"
-              onClick={() => setLightbox(true)}
-              className="aspect-square w-full shrink-0 overflow-hidden bg-muted"
-              style={{ scrollSnapAlign: 'start' }}
-            >
-              <img src={img} alt={`${productName} ${i + 1}`} className="h-full w-full object-cover" />
-            </button>
-          ))}
-        </div>
+          <img key={active} src={images[active]} alt={`${productName} ${active + 1}`} className="h-full w-full object-cover" />
+        </button>
         {images.length > 1 && (
-          <div className="mt-3 flex justify-center gap-1.5">
-            {images.map((_, i) => (
-              <button key={i} onClick={() => goTo(i)}
-                className={`h-1.5 rounded-full transition-all duration-300 ${i === active ? 'w-5 bg-primary' : 'w-1.5 bg-border'}`} />
+          <div className="mt-3 grid grid-cols-4 gap-2">
+            {images.map((img, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => goTo(i)}
+                className={`aspect-square overflow-hidden rounded-lg border-2 transition-all ${
+                  active === i
+                    ? 'border-primary ring-2 ring-primary/20'
+                    : 'border-border opacity-60 hover:opacity-100 hover:border-primary/50'
+                }`}
+              >
+                <img src={img} alt="" className="h-full w-full object-cover" />
+              </button>
             ))}
           </div>
         )}
@@ -205,8 +203,11 @@ function ProductGallery({ images, productName, focusImage }) {
         </div>
       </div>
 
-      {/* ── Lightbox ───────────────────────── */}
-      {lightbox && (
+      {/* ── Lightbox — portal to <body> so it isn't trapped inside the
+          lg:sticky wrapper's own stacking context (position:sticky creates
+          one, which would otherwise pin this fixed overlay's z-index below
+          the header's) ───────────────────────── */}
+      {lightbox && createPortal(
         <div
           className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/95"
           onClick={() => setLightbox(false)}
@@ -264,7 +265,8 @@ function ProductGallery({ images, productName, focusImage }) {
               ))}
             </div>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </>
   )
@@ -301,10 +303,25 @@ function FAQ({ q, a }) {
 }
 
 // ── Image review slider (portrait screenshots) ───────────
+function useResponsivePerView(mobileCount, desktopCount, breakpoint = 640) {
+  const [perView, setPerView] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth < breakpoint ? mobileCount : desktopCount
+  )
+  useEffect(() => {
+    function update() {
+      setPerView(window.innerWidth < breakpoint ? mobileCount : desktopCount)
+    }
+    update()
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [mobileCount, desktopCount, breakpoint])
+  return perView
+}
+
 function ImageReviewSlider({ images }) {
   const [idx, setIdx]   = useState(0)
   const timer           = useRef(null)
-  const perView         = typeof window !== 'undefined' && window.innerWidth < 640 ? 1 : 3
+  const perView         = useResponsivePerView(1, 3)
   const max             = Math.max(0, images.length - perView)
 
   const go = useCallback((dir) => {
@@ -314,12 +331,16 @@ function ImageReviewSlider({ images }) {
   }, [max])
 
   useEffect(() => {
+    setIdx(i => Math.min(i, max))
+  }, [max])
+
+  useEffect(() => {
     timer.current = setInterval(() => setIdx(i => i >= max ? 0 : i + 1), 3500)
     return () => clearInterval(timer.current)
   }, [max])
 
   return (
-    <div className="relative px-8">
+    <div className="relative">
       <div className="overflow-hidden">
         <div
           className="flex transition-transform duration-500 ease-in-out"
@@ -327,8 +348,8 @@ function ImageReviewSlider({ images }) {
         >
           {images.map((url, i) => (
             <div key={i} className="shrink-0 px-2" style={{ width: `${100 / perView}%` }}>
-              <div className="overflow-hidden rounded-2xl border border-border shadow-sm" style={{ aspectRatio: '9/16' }}>
-                <img src={url} alt={`রিভিউ ${i + 1}`} className="h-full w-full object-cover object-top" />
+              <div className="overflow-hidden rounded-2xl border border-border bg-muted shadow-sm" style={{ aspectRatio: '9/16' }}>
+                <img src={url} alt={`রিভিউ ${i + 1}`} className="h-full w-full object-contain" />
               </div>
             </div>
           ))}
@@ -336,11 +357,11 @@ function ImageReviewSlider({ images }) {
       </div>
       {max > 0 && (<>
         <button onClick={() => go(-1)} disabled={idx === 0}
-          className="absolute left-0 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background shadow-sm hover:border-primary hover:text-primary transition-colors disabled:opacity-30 focus-visible:outline-none">
+          className="absolute left-2 top-1/2 z-10 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background/90 shadow-sm backdrop-blur-sm hover:border-primary hover:text-primary transition-colors disabled:opacity-30 focus-visible:outline-none">
           <ChevronLeft className="h-4 w-4" />
         </button>
         <button onClick={() => go(1)} disabled={idx >= max}
-          className="absolute right-0 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background shadow-sm hover:border-primary hover:text-primary transition-colors disabled:opacity-30 focus-visible:outline-none">
+          className="absolute right-2 top-1/2 z-10 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background/90 shadow-sm backdrop-blur-sm hover:border-primary hover:text-primary transition-colors disabled:opacity-30 focus-visible:outline-none">
           <ChevronRight className="h-4 w-4" />
         </button>
       </>)}
@@ -384,7 +405,7 @@ function ReviewSlider() {
         <p className="text-xs text-muted-foreground">{REVIEWS.length * 48}+ যাচাইকৃত ক্রেতার রিভিউ</p>
       </div>
 
-      <div className="relative px-8">
+      <div className="relative">
         <div className="overflow-hidden">
           <div
             className="flex transition-transform duration-500 ease-in-out"
@@ -412,13 +433,13 @@ function ReviewSlider() {
 
         <button
           onClick={() => go(-1)} disabled={idx === 0}
-          className="absolute left-0 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-background shadow-sm hover:border-primary hover:text-primary transition-colors disabled:opacity-30 focus-visible:outline-none"
+          className="absolute left-2 top-1/2 z-10 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-background/90 shadow-sm backdrop-blur-sm hover:border-primary hover:text-primary transition-colors disabled:opacity-30 focus-visible:outline-none"
         >
           <ChevronLeft className="h-3.5 w-3.5" />
         </button>
         <button
           onClick={() => go(1)} disabled={idx >= max}
-          className="absolute right-0 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-background shadow-sm hover:border-primary hover:text-primary transition-colors disabled:opacity-30 focus-visible:outline-none"
+          className="absolute right-2 top-1/2 z-10 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-background/90 shadow-sm backdrop-blur-sm hover:border-primary hover:text-primary transition-colors disabled:opacity-30 focus-visible:outline-none"
         >
           <ChevronRight className="h-3.5 w-3.5" />
         </button>
@@ -458,7 +479,27 @@ export default function Product() {
   useEffect(() => {
     setLoading(true); setShowMore(false); setVideoPlaying(false); setSelectedOptions({})
     Promise.all([api.getProduct(id), api.getProducts()])
-      .then(([p, all]) => { setProduct(p); setAllProducts(all) })
+      .then(([p, all]) => {
+        setProduct(p)
+        setAllProducts(all)
+        trackEvent('ViewContent', {
+          customData: {
+            content_ids:  [String(p.id)],
+            content_type: 'product',
+            content_name: p.name,
+            currency:     'BDT',
+            value:        parseFloat(p.price) || 0,
+          },
+        })
+        const def = (p.variants || []).find(v => Number(v.id) === Number(p.default_variant_id))
+        if (def && Number(def.stock) > 0) {
+          let opts = []
+          try { opts = JSON.parse(p.options || '[]') } catch {}
+          setSelectedOptions(Object.fromEntries(
+            opts.map((opt, idx) => [opt.name, def[`option${idx + 1}`]]).filter(([, val]) => val)
+          ))
+        }
+      })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false))
   }, [id])
@@ -492,7 +533,11 @@ export default function Product() {
   const selectedVariant = allSelected
     ? variants.find(v => options.every((opt, idx) => v[`option${idx + 1}`] === selectedOptions[opt.name]))
     : null
-  const needsSelection = hasOptions && !selectedVariant
+  // Only require a selection when there's something real to pick from — a product
+  // with `options` defined but zero actual `product_variants` rows (e.g. the admin
+  // never generated/saved them) should behave like a plain product, not be
+  // permanently unbuyable.
+  const needsSelection = variants.length > 0 && !selectedVariant
 
   const displayPrice = selectedVariant ? selectedVariant.price : product.price
   const displayStock = selectedVariant ? selectedVariant.stock : product.stock
@@ -500,7 +545,17 @@ export default function Product() {
   const wished  = isInWishlist(product.id)
   let galleryExtras = []
   try { galleryExtras = JSON.parse(product.gallery_images || '[]') } catch {}
-  const images = [...(product.image_url ? [product.image_url] : []), ...galleryExtras].filter(Boolean)
+  const images = [...new Set([
+    ...(product.image_url ? [product.image_url] : []),
+    ...galleryExtras,
+    ...variants.map(v => v.image_url),
+  ].filter(Boolean))]
+
+  let productFaqs = []
+  try { productFaqs = JSON.parse(product.faqs || '[]') } catch {}
+  const faqs = Array.isArray(productFaqs) && productFaqs.length > 0
+    ? productFaqs.map(f => ({ q: f.question, a: f.answer }))
+    : DEFAULT_FAQS
 
   // Cross-sells: use admin-selected IDs, else fallback to first 2 other products
   const csIds      = product.cross_sell_ids ? product.cross_sell_ids.split(',').map(Number).filter(Boolean) : []
@@ -728,34 +783,12 @@ export default function Product() {
       </section>
 
       {/* ═══════════════════════════════════════
-          SECTION 2a — SHORT DESCRIPTION (quote)
-          ═══════════════════════════════════════ */}
-      {product.short_description && (
-        <section className="border-b border-border bg-primary/[0.03] py-10">
-          <div className="mx-auto max-w-3xl px-6">
-            <blockquote className="relative">
-              {/* Opening quote mark */}
-              <span className="pointer-events-none absolute -top-2 -left-2 select-none font-serif text-[72px] leading-none text-primary/15">&ldquo;</span>
-              <p className="relative z-10 text-lg font-semibold italic leading-relaxed text-foreground sm:text-xl">
-                {product.short_description}
-              </p>
-              {/* Accent line */}
-              <div className="mt-5 flex items-center gap-3">
-                <span className="h-px flex-1 bg-border" />
-                <span className="h-2 w-2 rounded-full bg-primary" />
-                <span className="h-px flex-1 bg-border" />
-              </div>
-            </blockquote>
-          </div>
-        </section>
-      )}
-
-      {/* ═══════════════════════════════════════
           SECTION 2b — USP ICON LIST
           ═══════════════════════════════════════ */}
       {usps.length > 0 && (
         <section className="border-b border-border py-10">
           <div className="mx-auto max-w-5xl px-4">
+            <h2 className="mb-5 text-center text-lg font-bold text-foreground">পণ্যের বিশেষত্ব</h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
               {usps.map((item, i) => {
                 const Icon = USP_ICON_MAP[item.icon] || Check
@@ -774,25 +807,7 @@ export default function Product() {
       )}
 
       {/* ═══════════════════════════════════════
-          SECTION 2c — LONG DESCRIPTION
-          ═══════════════════════════════════════ */}
-      {product.long_description && (
-        <section className="border-b border-border py-12">
-          <div className="mx-auto max-w-3xl px-4">
-            <h2 className="mb-6 flex items-center gap-2.5 text-lg font-black text-foreground">
-              <span className="inline-block h-5 w-1 rounded-full bg-primary" />
-              বিস্তারিত বিবরণ
-            </h2>
-            <div
-              className="text-sm leading-loose text-foreground/80 [&_p]:mb-4 [&_h2]:mb-2 [&_h2]:mt-5 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-foreground [&_h3]:mb-1.5 [&_h3]:mt-4 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-foreground [&_ul]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mb-1.5 [&_strong]:font-semibold [&_em]:italic [&_a]:text-primary [&_a]:underline"
-              dangerouslySetInnerHTML={{ __html: product.long_description.replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br/>') }}
-            />
-          </div>
-        </section>
-      )}
-
-      {/* ═══════════════════════════════════════
-          SECTION 2b — PRODUCT VIDEO
+          SECTION 2c — PRODUCT VIDEO
           ═══════════════════════════════════════ */}
       {embedUrl && (
         <section className="border-y border-border py-14">
@@ -911,6 +926,24 @@ export default function Product() {
       )}
 
       {/* ═══════════════════════════════════════
+          SECTION 2d — LONG DESCRIPTION
+          ═══════════════════════════════════════ */}
+      {product.long_description && (
+        <section className="border-b border-border py-12">
+          <div className="mx-auto max-w-3xl px-4">
+            <h2 className="mb-6 flex items-center gap-2.5 text-lg font-black text-foreground">
+              <span className="inline-block h-5 w-1 rounded-full bg-primary" />
+              বিস্তারিত বিবরণ
+            </h2>
+            <div
+              className="text-sm leading-loose text-foreground/80 [&_p]:mb-4 [&_h2]:mb-2 [&_h2]:mt-5 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-foreground [&_h3]:mb-1.5 [&_h3]:mt-4 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-foreground [&_ul]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mb-1.5 [&_strong]:font-semibold [&_em]:italic [&_a]:text-primary [&_a]:underline"
+              dangerouslySetInnerHTML={{ __html: product.long_description.replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br/>') }}
+            />
+          </div>
+        </section>
+      )}
+
+      {/* ═══════════════════════════════════════
           SECTION 3 — REVIEWS
           ═══════════════════════════════════════ */}
       {(() => {
@@ -921,7 +954,7 @@ export default function Product() {
           <section className="py-14">
             <div className="mx-auto max-w-5xl px-4">
               <div className="mb-8 text-center">
-                <h2 className="text-lg font-bold text-foreground">ক্রেতারা বলছেন</h2>
+                <h2 className="text-lg font-bold text-foreground">কাস্টমার রিভিউ</h2>
                 {!isImageType && (
                   <div className="mt-1 flex items-center justify-center gap-1.5">
                     <Stars n={5} />
@@ -937,50 +970,6 @@ export default function Product() {
           </section>
         )
       })()}
-
-      {/* ═══════════════════════════════════════
-          SECTION 4 — WHY US (short, punchy)
-          ═══════════════════════════════════════ */}
-      <section className="bg-primary/5 py-12">
-        <div className="mx-auto max-w-5xl px-4">
-          <div className="grid gap-8 sm:grid-cols-2 items-center">
-            {/* Left: checklist */}
-            <div>
-              <p className="mb-1 text-[11px] font-bold uppercase tracking-widest text-primary">কেন আমরা?</p>
-              <h2 className="mb-5 text-xl font-black leading-tight text-foreground">
-                হাজারো ক্রেতার বিশ্বাসের কারণ
-              </h2>
-              <ul className="space-y-3">
-                {WHY_US.map(t => (
-                  <li key={t} className="flex items-start gap-2.5 text-sm text-foreground">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 mt-0.5">
-                      <Check className="h-3 w-3 text-primary" />
-                    </span>
-                    {t}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            {/* Right: stat + CTA */}
-            <div className="flex flex-col items-center gap-4 rounded-2xl border border-primary/20 bg-background p-8 text-center">
-              <div className="text-5xl font-black text-primary">১০০০+</div>
-              <p className="font-semibold text-foreground">সন্তুষ্ট ক্রেতা</p>
-              <div className="flex justify-center"><Stars n={5} /></div>
-              <p className="text-sm text-muted-foreground max-w-[220px]">আমাদের ক্রেতারাই আমাদের সেরা পরিচয়। তাদের বিশ্বাসই আমাদের শক্তি।</p>
-              <button
-                onClick={handleBuy} disabled={!inStock || needsSelection}
-                className="btn-order-3d relative w-full overflow-hidden rounded-2xl bg-gradient-to-b from-red-500 to-primary py-0 text-white disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none"
-              >
-                <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent" style={{ animation: 'shimmer 2.8s ease-in-out infinite' }} />
-                <span className="relative flex items-center justify-center gap-2 py-3.5 text-sm font-black">
-                  <Zap className="h-4 w-4 fill-white" />
-                  এখনই কিনুন
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
 
       {/* ═══════════════════════════════════════
           SECTION 5 — CROSS-SELLS (exclusive offer)
@@ -1062,7 +1051,7 @@ export default function Product() {
         <div className="mx-auto max-w-2xl px-4">
           <h2 className="mb-6 text-center text-lg font-bold text-foreground">সাধারণ জিজ্ঞাসা</h2>
           <div className="rounded-xl border border-border bg-background px-5 divide-y divide-border">
-            {FAQS.map((f, i) => <FAQ key={i} q={f.q} a={f.a} />)}
+            {faqs.map((f, i) => <FAQ key={i} q={f.q} a={f.a} />)}
           </div>
           {/* Final CTA after objections are handled */}
           <div className="relative mt-8 w-full">
@@ -1077,7 +1066,7 @@ export default function Product() {
                   <Zap className="h-5 w-5 fill-white" />
                   এখনই অর্ডার করুন
                 </span>
-                <span className="text-[11px] font-medium text-white/75">ক্যাশ অন ডেলিভারি &nbsp;•&nbsp; ৭ দিনের রিটার্ন &nbsp;•&nbsp; ফ্রি শিপিং</span>
+                <span className="text-[11px] font-medium text-white/75">ক্যাশ অন ডেলিভারি &nbsp;•&nbsp; ৭ দিনের রিটার্ন{Number(product.free_delivery) === 1 && <>&nbsp;•&nbsp; ফ্রি শিপিং</>}</span>
               </span>
             </button>
           </div>

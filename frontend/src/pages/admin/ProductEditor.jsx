@@ -5,7 +5,8 @@ import { api } from '@/lib/api'
 import RichEditor from '@/components/RichEditor'
 import ImageField from '@/components/admin/ImageField'
 import UspBuilder from '@/components/admin/UspBuilder'
-import VariantsEditor from '@/components/admin/VariantBuilder'
+import FaqBuilder from '@/components/admin/FaqBuilder'
+import VariantsEditor, { syncVariantsWithOptions } from '@/components/admin/VariantBuilder'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -25,9 +26,10 @@ import {
 
 const EMPTY_FORM = {
   name: '', description: '', short_description: '', long_description: '',
-  usp: [], price: '', image_url: '', gallery_images: [], video_url: '',
+  usp: [], price: '', cost_price: '', image_url: '', gallery_images: [], video_url: '',
   stock: '', category_id: '', cross_sell_ids: '', review_type: 'text',
-  review_images: [], options: [], variants: [],
+  review_images: [], options: [], variants: [], faqs: [],
+  delivery_charges: {}, free_delivery: false, default_variant_key: '',
 }
 
 export default function ProductEditor() {
@@ -39,6 +41,7 @@ export default function ProductEditor() {
   const [form, setForm]           = useState(EMPTY_FORM)
   const [products, setProducts]   = useState([])
   const [categories, setCategories] = useState([])
+  const [zones, setZones]       = useState([])
   const [loading, setLoading]     = useState(isEdit)
   const [saving, setSaving]       = useState(false)
   const [error, setError]         = useState(null)
@@ -54,12 +57,13 @@ export default function ProductEditor() {
   useEffect(() => {
     api.adminGetCategories().then(setCategories).catch(() => {})
     api.getProducts().then(setProducts).catch(() => {})
+    api.getShipping().then(d => setZones(Array.isArray(d.zones) ? d.zones : [])).catch(() => {})
   }, [])
 
   useEffect(() => {
     if (!isEdit) return
     setLoading(true)
-    api.getProduct(id)
+    api.adminGetProduct(id)
       .then(full => {
         let reviewImages = []
         try { reviewImages = JSON.parse(full.review_images || '[]') } catch {}
@@ -69,6 +73,8 @@ export default function ProductEditor() {
         try { uspItems = JSON.parse(full.usp || '[]') } catch {}
         let options = []
         try { options = JSON.parse(full.options || '[]') } catch {}
+        let faqs = []
+        try { faqs = JSON.parse(full.faqs || '[]') } catch {}
         setForm({
           name:              full.name,
           description:       full.description || '',
@@ -76,6 +82,7 @@ export default function ProductEditor() {
           long_description:  full.long_description || '',
           usp:               Array.isArray(uspItems) ? uspItems : [],
           price:             full.price,
+          cost_price:        full.cost_price ?? '',
           image_url:         full.image_url || '',
           gallery_images:    Array.isArray(galleryImages) ? galleryImages : [],
           video_url:         full.video_url || '',
@@ -86,6 +93,15 @@ export default function ProductEditor() {
           review_images:     Array.isArray(reviewImages) ? reviewImages : [],
           options:           Array.isArray(options) ? options : [],
           variants:          Array.isArray(full.variants) ? full.variants : [],
+          faqs:              Array.isArray(faqs) ? faqs : [],
+          delivery_charges:  (() => {
+            try { return JSON.parse(full.delivery_charges || 'null') || {} } catch { return {} }
+          })(),
+          free_delivery:     Number(full.free_delivery) === 1,
+          default_variant_key: (() => {
+            const dv = (full.variants || []).find(v => Number(v.id) === Number(full.default_variant_id))
+            return dv ? [dv.option1, dv.option2, dv.option3].filter(Boolean).join(' / ') : ''
+          })(),
         })
       })
       .catch(e => setError(e.message))
@@ -123,17 +139,28 @@ export default function ProductEditor() {
     setError(null)
     setSaving(true)
     try {
+      // Recompute the variant set from the current options right before saving —
+      // don't rely on the admin having clicked "Generate Variants" after every
+      // options edit. Without this, a product could be saved with `options` set
+      // but no matching `variants` rows, which left it permanently unbuyable on
+      // the storefront (Product.jsx couldn't ever resolve a selected variant).
+      const syncedVariants = syncVariantsWithOptions(form.options, form.variants)
       const payload = {
         ...form,
         price:          parseFloat(form.price) || 0,
+        cost_price:     parseFloat(form.cost_price) || 0,
         stock:          parseInt(form.stock || '0', 10),
+        delivery_charges: form.free_delivery ? {} : (form.delivery_charges || {}),
+        free_delivery:  !!form.free_delivery,
         gallery_images: JSON.stringify(form.gallery_images || []),
         review_images:  JSON.stringify(form.review_images || []),
         usp:            JSON.stringify(form.usp || []),
         options:        JSON.stringify((form.options || []).filter(o => o.name && o.values.length)),
-        variants:       (form.variants || []).map(v => ({
+        faqs:           JSON.stringify((form.faqs || []).filter(f => f.question?.trim() && f.answer?.trim())),
+        variants:       syncedVariants.map(v => ({
           ...v,
           price: parseFloat(v.price) || 0,
+          cost_price: v.cost_price !== '' && v.cost_price != null ? parseFloat(v.cost_price) : null,
           stock: parseInt(v.stock || '0', 10),
         })),
       }
@@ -236,6 +263,16 @@ export default function ProductEditor() {
               </Card>
 
               <Card>
+                <CardHeader className="py-4">
+                  <CardTitle className="text-base">প্রশ্নোত্তর (FAQ)</CardTitle>
+                  <p className="text-xs text-muted-foreground mt-1">খালি রাখলে পণ্যের পেজে সাধারণ (ডিফল্ট) প্রশ্নোত্তর দেখাবে।</p>
+                </CardHeader>
+                <CardContent>
+                  <FaqBuilder items={form.faqs || []} onChange={val => setForm(prev => ({ ...prev, faqs: val }))} />
+                </CardContent>
+              </Card>
+
+              <Card>
                 <CardHeader className="py-4"><CardTitle className="text-base">লং ডেসক্রিপশন</CardTitle></CardHeader>
                 <CardContent>
                   <RichEditor
@@ -291,6 +328,9 @@ export default function ProductEditor() {
                     options={form.options || []}
                     variants={form.variants || []}
                     onChange={({ options, variants }) => setForm(f => ({ ...f, options, variants }))}
+                    showCostPrice={isAdmin}
+                    defaultVariantKey={form.default_variant_key || ''}
+                    onDefaultChange={key => setForm(f => ({ ...f, default_variant_key: key }))}
                   />
                 </CardContent>
               </Card>
@@ -359,9 +399,41 @@ export default function ProductEditor() {
                     <Label>স্টক পরিমাণ</Label>
                     <Input name="stock" type="number" min="0" disabled={hasVariants} value={form.stock} onChange={handleChange} placeholder="0" />
                   </div>
+                  {isAdmin && (
+                    <div className="space-y-1.5">
+                      <Label>ক্রয়মূল্য (টাকা) <span className="text-muted-foreground font-normal">(শুধু অ্যাডমিন দেখেন, রিপোর্টে মার্জিন হিসাবের জন্য ব্যবহৃত হয়)</span></Label>
+                      <Input name="cost_price" type="number" min="0" step="0.01" disabled={hasVariants}
+                        value={form.cost_price} onChange={handleChange} placeholder="0.00" />
+                    </div>
+                  )}
                   {hasVariants && (
                     <p className="text-xs text-muted-foreground">ভ্যারিয়েন্ট থেকে স্বয়ংক্রিয়ভাবে নির্ধারিত হবে</p>
                   )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="py-4"><CardTitle className="text-base">ডেলিভারি</CardTitle></CardHeader>
+                <CardContent className="space-y-4">
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input type="checkbox" className="h-4 w-4 accent-primary"
+                      checked={!!form.free_delivery}
+                      onChange={e => setForm(prev => ({ ...prev, free_delivery: e.target.checked }))} />
+                    ফ্রি ডেলিভারি
+                  </label>
+                  {zones.map(z => (
+                    <div key={z.id} className="space-y-1.5">
+                      <Label>{z.label} — চার্জ (টাকা)</Label>
+                      <Input type="number" min="0" step="0.01"
+                        disabled={!!form.free_delivery}
+                        value={form.delivery_charges?.[z.id] ?? ''}
+                        onChange={e => setForm(prev => ({ ...prev, delivery_charges: { ...(prev.delivery_charges || {}), [z.id]: e.target.value } }))}
+                        placeholder={`খালি রাখলে ${z.charge} টাকা`} />
+                    </div>
+                  ))}
+                  <p className="text-xs text-muted-foreground">
+                    একাধিক পণ্য থাকলে সর্বোচ্চ চার্জ প্রযোজ্য। কার্টে কোনো ফ্রি ডেলিভারি পণ্য থাকলে পুরো অর্ডারে ডেলিভারি ফ্রি।
+                  </p>
                 </CardContent>
               </Card>
 

@@ -1,7 +1,7 @@
 <?php
 defined('APP_RUNNING') or die('Direct access forbidden');
 
-require_admin();
+$user = require_admin();
 
 $db     = get_db();
 $method = strtoupper($_SERVER['REQUEST_METHOD']);
@@ -24,7 +24,9 @@ if ($method === 'POST') {
     try {
         $stmt = $db->prepare("INSERT INTO admins (username, password_hash, role) VALUES (?, ?, 'moderator')");
         $stmt->execute([$username, $hash]);
-        json_response(['id' => (int) $db->lastInsertId()], 201);
+        $newId = (int) $db->lastInsertId();
+        log_audit($user, 'moderator.create', 'moderator', $newId, ['username' => $username]);
+        json_response(['id' => $newId], 201);
     } catch (\PDOException $e) {
         json_error('Username already exists');
     }
@@ -38,6 +40,8 @@ if ($method === 'DELETE') {
     $stmt->execute([$id]);
 
     if ($stmt->rowCount() === 0) json_error('Moderator not found', 404);
+
+    log_audit($user, 'moderator.delete', 'moderator', $id);
 
     json_response(['success' => true]);
 }
