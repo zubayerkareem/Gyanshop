@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import RichEditor from '@/components/RichEditor'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
+import { useSite } from '@/context/SiteContext'
 import { api } from '@/lib/api'
 import { formatPrice, formatDate } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -1012,6 +1013,8 @@ function SettingsTab() {
   const [settings, setSettings] = useState({
     site_name:            '',
     site_logo_url:        '',
+    seo_description:      '',
+    og_image:             '',
     meta_pixel_id:        '',
     meta_access_token:    '',
     meta_test_event_code: '',
@@ -1030,6 +1033,16 @@ function SettingsTab() {
   const [error, setError]       = useState(null)
   const [success, setSuccess]   = useState(false)
   const [logoUploading, setLogoUploading] = useState(false)
+  const [ogUploading, setOgUploading] = useState(false)
+
+  async function uploadOgImage(file) {
+    setOgUploading(true)
+    try {
+      const { url } = await api.uploadImage(file)
+      setSettings(prev => ({ ...prev, og_image: url }))
+    } catch (e) { setError(e.message) }
+    finally { setOgUploading(false) }
+  }
 
   async function uploadLogo(file) {
     setLogoUploading(true)
@@ -1132,6 +1145,43 @@ function SettingsTab() {
             </div>
             <p className="text-xs text-muted-foreground">
               দিলে হেডারে টেক্সটের বদলে এই লোগো দেখাবে। খালি রাখলে সাইটের নাম টেক্সট আকারে দেখাবে।
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="seo_description">সাইটের বিবরণ (SEO / শেয়ার)</Label>
+            <Textarea
+              id="seo_description"
+              name="seo_description"
+              rows={2}
+              value={settings.seo_description || ''}
+              onChange={handleChange}
+              placeholder="এক-দুই লাইনে আপনার শপের পরিচয়"
+            />
+            <p className="text-xs text-muted-foreground">
+              হোম পেজ এবং যেসব পেজের নিজস্ব বিবরণ নেই, সেগুলো ফেসবুক/হোয়াটসঅ্যাপে শেয়ার করলে এটি দেখাবে।
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <Label>ডিফল্ট শেয়ার ছবি</Label>
+            <div className="flex items-center gap-4">
+              <label className={`flex cursor-pointer items-center gap-2 rounded-md border border-border px-4 py-2 text-sm hover:border-primary hover:text-primary transition-colors ${ogUploading ? 'opacity-50 pointer-events-none' : ''}`}>
+                {ogUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                ছবি আপলোড
+                <input type="file" accept="image/*" className="hidden"
+                  onChange={e => e.target.files[0] && uploadOgImage(e.target.files[0])} />
+              </label>
+              {settings.og_image && (
+                <div className="relative overflow-hidden rounded-xl border border-border bg-muted/30">
+                  <img src={settings.og_image} alt="" className="h-16 w-32 object-cover" />
+                  <button type="button" onClick={() => setSettings(p => ({ ...p, og_image: '' }))}
+                    className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] text-white">×</button>
+                </div>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              হোম, শপ, ব্লগ ও সাধারণ পেজ শেয়ার করলে এই ছবি দেখাবে। পণ্য, ব্লগ ও ল্যান্ডিং পেজ নিজের ছবি ব্যবহার করে। ১২০০×৬৩০ মাপের ছবি সবচেয়ে ভালো, তবে যেকোনো মাপ দিলে সাইট নিজে সুন্দর করে ফিট করে নেয়।
             </p>
           </div>
 
@@ -3924,6 +3974,7 @@ const NAV = [
 // ── Dashboard Shell ───────────────────────────────────────
 export default function Dashboard() {
   const { logout, isAdmin, isSuperadmin } = useAuth()
+  const site = useSite()
   const navigate   = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const active = searchParams.get('tab') || 'overview'
@@ -3979,7 +4030,7 @@ export default function Dashboard() {
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary">
               <ShoppingBag className="h-4 w-4 text-white" />
             </div>
-            <span className="text-base font-black text-white">গ্যানশপ</span>
+            <span className="max-w-[9rem] truncate text-base font-black text-white">{site.name}</span>
           </div>
           <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-zinc-400 hover:text-white focus-visible:outline-none">
             <X className="h-5 w-5" />
@@ -4032,7 +4083,7 @@ export default function Dashboard() {
             </button>
             <div>
               <h1 className="text-sm font-semibold text-foreground">{currentNav?.label}</h1>
-              <p className="text-[11px] text-muted-foreground hidden sm:block">গ্যানশপ অ্যাডমিন প্যানেল</p>
+              <p className="text-[11px] text-muted-foreground hidden sm:block">{site.name} অ্যাডমিন প্যানেল</p>
             </div>
           </div>
           <div className="flex items-center gap-3">

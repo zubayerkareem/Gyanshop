@@ -7,7 +7,7 @@ $db     = get_db();
 $method = strtoupper($_SERVER['REQUEST_METHOD']);
 
 $allowed_keys = [
-    'site_name', 'site_logo_url',
+    'site_name', 'site_logo_url', 'seo_description', 'og_image',
     'meta_pixel_id', 'meta_access_token', 'meta_test_event_code', 'meta_capi_enabled', 'meta_browser_pixel_enabled',
     'footer_shop_name', 'footer_tagline', 'footer_address', 'footer_phone', 'footer_email',
     'footer_facebook', 'footer_twitter', 'footer_instagram',

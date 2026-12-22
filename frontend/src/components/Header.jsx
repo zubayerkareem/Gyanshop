@@ -3,6 +3,7 @@ import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-do
 import { ShoppingCart, Phone, Mail, Package, Search, Menu, X, ImageIcon, TrendingUp, Heart } from 'lucide-react'
 import { useCart } from '@/context/CartContext'
 import { useWishlist } from '@/context/WishlistContext'
+import { useSite } from '@/context/SiteContext'
 import { api } from '@/lib/api'
 import { formatPrice } from '@/lib/utils'
 
@@ -232,15 +233,11 @@ export default function Header() {
   const { count: wishCount } = useWishlist()
   const location = useLocation()
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [site, setSite] = useState({ name: 'আমার শপ', logo_url: '' })
+  const site = useSite()
 
   useEffect(() => { setDrawerOpen(false) }, [location.pathname])
 
   useEffect(() => {
-    api.getSite().then(data => {
-      setSite(data)
-      if (data.name) document.title = data.name
-    }).catch(() => {})
     api.getFooter().then(d => setContact({ phone: d.footer_phone || '', email: d.footer_email || '' })).catch(() => {})
   }, [])
 

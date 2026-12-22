@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { Loader2, ChevronLeft, Clock, Tag } from 'lucide-react'
 import { api } from '@/lib/api'
+import { usePageMeta } from '@/lib/seo'
 
 export default function BlogPost() {
   const { slug } = useParams()
@@ -16,6 +17,12 @@ export default function BlogPost() {
       .catch(e => setError(typeof e === 'string' ? e : e.message))
       .finally(() => setLoading(false))
   }, [slug])
+
+  usePageMeta({
+    title: post ? post.title : undefined,
+    description: post?.excerpt || '',
+    image: post?.cover_image || '',
+  })
 
   if (loading) return (
     <div className="flex justify-center py-24">

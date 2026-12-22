@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { Loader2, ChevronLeft } from 'lucide-react'
+import { usePageMeta } from '@/lib/seo'
 
 const BASE = import.meta.env.VITE_API_BASE_URL || ''
 
@@ -19,6 +20,8 @@ export default function StaticPage() {
       .catch(e => setError(typeof e === 'string' ? e : e.message))
       .finally(() => setLoading(false))
   }, [slug])
+
+  usePageMeta({ title: page ? page.title : undefined })
 
   if (loading) return (
     <div className="flex justify-center py-24">

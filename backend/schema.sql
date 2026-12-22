@@ -124,6 +124,8 @@ CREATE TABLE IF NOT EXISTS settings (
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES
     ('site_name',             'আমার শপ'),
     ('site_logo_url',         ''),
+    ('seo_description',       ''),
+    ('og_image',              ''),
     ('meta_pixel_id',         ''),
     ('meta_access_token',     ''),
     ('meta_test_event_code',  ''),

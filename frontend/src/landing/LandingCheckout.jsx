@@ -130,7 +130,7 @@ export default function LandingCheckout({ page, props, preview }) {
         customer: { name: form.customer_name, phone: form.customer_phone, address: form.address },
         items: lines.map(({ name, variantName, image, price, quantity }) => ({ name, variantName, image, price, quantity })),
       }))
-      navigate(`/lp/${page.slug}/thank-you`)
+      navigate(`/lp/${encodeURIComponent(page.slug)}/thank-you`)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -150,18 +150,23 @@ export default function LandingCheckout({ page, props, preview }) {
     ...(props.showEmail ? [['customer_email', 'ইমেইল (ঐচ্ছিক)', 'email']] : []),
   ]
 
+  // 'list' layout: one product per row inside a white panel, form and total in bordered cards.
+  const list = props.layout === 'list'
+  const accent = props.accent || '#f97316'
+  const card = list ? 'rounded-md border border-neutral-200 bg-white p-4 shadow-sm md:p-5' : ''
+
   return (
-    <form onSubmit={submit} onFocus={onFirstFocus} className="mx-auto max-w-[900px] text-sm">
-      <h3 className="mb-4 text-lg font-bold">{props.productsTitle}</h3>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <form onSubmit={submit} onFocus={onFirstFocus} className={list ? 'mx-auto w-[95%] max-w-[1480px] bg-white px-4 py-8 text-sm md:px-10 md:py-12' : 'mx-auto max-w-[900px] text-sm'}>
+      <h3 className={`mb-4 font-bold ${list ? 'text-2xl' : 'text-lg'}`}>{props.productsTitle}</h3>
+      <div className={`grid grid-cols-1 gap-3 ${list ? '' : 'sm:grid-cols-2'}`}>
         {offered.map(({ product, badge }) => {
           const sel = picked[product.id]
           const variant = (product.variants || []).find(v => v.id === sel?.variantId)
           return (
-            <div key={product.id} className={`relative min-w-0 rounded-md border p-3 text-neutral-900 ${sel ? 'border-[#f0743e] bg-orange-50' : 'border-neutral-200 bg-white'}`}>
+            <div key={product.id} className={`relative min-w-0 rounded-md border p-3 text-neutral-900 ${list ? (sel ? 'border-[var(--ck)] bg-white' : 'border-neutral-200 bg-white') : sel ? 'border-[#f0743e] bg-orange-50' : 'border-neutral-200 bg-white'}`} style={list ? { '--ck': accent } : undefined}>
               {badge && <span className="absolute right-0 top-0 rounded-bl-md rounded-tr-md bg-[#f0743e] px-2 py-0.5 text-[11px] font-bold text-white">{badge}</span>}
               <label className="flex cursor-pointer items-center gap-3">
-                <input type="checkbox" checked={!!sel} onChange={() => toggle(product)} className="h-4 w-4 shrink-0 accent-[#f0743e]" />
+                <input type={list ? 'radio' : 'checkbox'} checked={!!sel} onChange={() => toggle(product)} className="h-4 w-4 shrink-0" style={{ accentColor: list ? accent : '#f0743e' }} />
                 {product.image_url
                   ? <img src={product.image_url} alt="" className="h-14 w-14 shrink-0 rounded object-cover" />
                   : <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded bg-neutral-100"><ImageIcon className="h-5 w-5 text-neutral-400" /></span>}
@@ -171,7 +176,7 @@ export default function LandingCheckout({ page, props, preview }) {
                 </span>
               </label>
               {sel && (
-                <div className="mt-3 flex flex-wrap items-center gap-2">
+                <div className={list ? 'mt-3 flex flex-wrap items-center gap-2 sm:absolute sm:right-4 sm:top-1/2 sm:mt-0 sm:-translate-y-1/2' : 'mt-3 flex flex-wrap items-center gap-2'}>
                   {product.variants?.length > 0 && (
                     <select aria-label="ভ্যারিয়েন্ট" value={sel.variantId || ''} onChange={e => update(product.id, { variantId: Number(e.target.value) })}
                       className="min-w-0 flex-1 rounded-md border border-neutral-300 bg-white px-2 py-1.5">
@@ -190,8 +195,8 @@ export default function LandingCheckout({ page, props, preview }) {
         })}
       </div>
 
-      <div className="mt-6 grid grid-cols-1 gap-8 md:grid-cols-[1.15fr_1fr] md:items-start">
-        <div className="min-w-0 space-y-3">
+      <div className={`mt-6 grid grid-cols-1 gap-8 md:items-start ${list ? 'md:grid-cols-[1.7fr_1fr] md:gap-6' : 'md:grid-cols-[1.15fr_1fr]'}`}>
+        <div className={`min-w-0 space-y-3 ${card}`}>
           <h3 className="text-lg font-bold">{props.formTitle}</h3>
           {fields.map(([name, label, type]) => (
             <label key={name} className="block">
@@ -217,7 +222,7 @@ export default function LandingCheckout({ page, props, preview }) {
             )}
         </div>
 
-        <div className="min-w-0">
+        <div className={`min-w-0 ${card}`}>
           <h3 className="mb-2 text-lg font-bold">{props.summaryTitle}</h3>
           {summary('Product', 'Subtotal')}
           {lines.map(l => (
@@ -250,7 +255,7 @@ export default function LandingCheckout({ page, props, preview }) {
 
           {error && <p role="alert" className="mt-3 rounded-md bg-red-50 p-3 text-red-700">{error}</p>}
 
-          <button type="submit" disabled={loading} className="lp-shine mt-4 flex w-full items-center justify-center gap-2 rounded-md bg-[var(--lp)] py-3.5 text-base font-bold text-white disabled:opacity-60">
+          <button type="submit" disabled={loading} style={list ? { backgroundColor: accent } : undefined} className="lp-shine mt-4 flex w-full items-center justify-center gap-2 rounded-md bg-[var(--lp)] py-3.5 text-base font-bold text-white disabled:opacity-60">
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             <span>{props.buttonLabel}</span><span>{formatPrice(total)}</span>
           </button>

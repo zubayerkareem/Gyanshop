@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { AuthProvider } from '@/context/AuthContext'
+import { SiteProvider } from '@/context/SiteContext'
 import { CartProvider } from '@/context/CartContext'
 import { WishlistProvider } from '@/context/WishlistContext'
 import ProtectedRoute from '@/components/ProtectedRoute'
@@ -21,6 +22,7 @@ import Wishlist from '@/pages/Wishlist'
 import SalesPopup from '@/components/SalesPopup'
 import WhatsAppButton from '@/components/WhatsAppButton'
 import { trackEvent } from '@/lib/metaPixel'
+import { usePageMeta } from '@/lib/seo'
 const Dashboard = lazy(() => import('@/pages/admin/Dashboard'))
 const ProductEditor = lazy(() => import('@/pages/admin/ProductEditor'))
 const LandingPage = lazy(() => import('@/pages/LandingPage'))
@@ -46,6 +48,28 @@ function MetaPixelTracker() {
   return null
 }
 
+// Tab title + share tags for pages with fixed names. Pages that load their own
+// data (product, blog post, static page, landing) call usePageMeta themselves.
+// Keep these titles in sync with SEO_STATIC in backend/helpers/seo.php.
+const STATIC_TITLES = {
+  '/': ['', false],
+  '/shop': ['সকল পণ্য', false],
+  '/blog': ['ব্লগ', false],
+  '/track-order': ['অর্ডার ট্র্যাক করুন', false],
+  '/wishlist': ['উইশলিস্ট', true],
+  '/checkout': ['চেকআউট', true],
+  '/order-success': ['অর্ডার সম্পন্ন', true],
+  '/lp-preview': ['প্রিভিউ', true],
+}
+
+function RouteMeta() {
+  const { pathname } = useLocation()
+  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  const hit = clean.startsWith('/admin') ? ['অ্যাডমিন', true] : STATIC_TITLES[clean]
+  usePageMeta({ title: hit ? hit[0] : undefined, noindex: hit ? hit[1] : false })
+  return null
+}
+
 function PublicLayout({ children }) {
   return (
     <div className="flex min-h-screen flex-col">
@@ -59,10 +83,12 @@ function PublicLayout({ children }) {
 export default function App() {
   return (
     <BrowserRouter>
+      <SiteProvider>
       <AuthProvider>
         <CartProvider>
           <WishlistProvider>
             <ScrollToTop />
+            <RouteMeta />
             <MetaPixelTracker />
             <SalesPopup />
             <WhatsAppButton />
@@ -121,6 +147,7 @@ export default function App() {
           </WishlistProvider>
         </CartProvider>
       </AuthProvider>
+      </SiteProvider>
     </BrowserRouter>
   )
 }

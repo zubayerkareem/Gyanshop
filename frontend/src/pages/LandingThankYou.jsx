@@ -4,6 +4,7 @@ import { Check, MapPin, Phone, User, Truck, PackageCheck, ClipboardCheck } from 
 import { formatPrice } from '@/lib/utils'
 import WhatsAppButton from '@/components/WhatsAppButton'
 import { thankYouKey } from '@/lib/landingOrder'
+import { usePageMeta } from '@/lib/seo'
 
 
 // Order details are handed over by the checkout through sessionStorage, so a
@@ -23,9 +24,10 @@ export default function LandingThankYou() {
   const { slug } = useParams()
   const order = readOrder(slug)
 
-  useEffect(() => { window.scrollTo(0, 0); document.title = 'অর্ডার সম্পন্ন হয়েছে' }, [])
+  useEffect(() => { window.scrollTo(0, 0) }, [])
+  usePageMeta({ title: 'অর্ডার সম্পন্ন হয়েছে', noindex: true })
 
-  if (!order) return <Navigate to={`/lp/${slug}`} replace />
+  if (!order) return <Navigate to={`/lp/${encodeURIComponent(slug)}`} replace />
 
   const { settings, customer, items } = order
   const row = (label, value, bold) => (

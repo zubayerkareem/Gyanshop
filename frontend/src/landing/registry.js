@@ -28,6 +28,10 @@ export const SECTION_TYPES = {
       list('bullets', 'পয়েন্ট', [text('text', 'পয়েন্ট')]), text('price', 'দাম'), text('oldPrice', 'আগের দাম'), text('priceNote', 'দামের নোট'), button, ...contact],
     defaultProps: { headline: 'আপনার হেডলাইন', buttonLabel: 'অর্ডার করুন', imageSide: 'right' },
   },
+  customHtml: {
+    label: 'কাস্টম HTML + CSS', Component: X.CustomHtml,
+    fields: [area('html', 'HTML'), area('css', 'CSS')], defaultProps: { html: '', css: '' },
+  },
   image: { label: 'বড় ছবি', Component: X.ImageBlock, fields: [image('image', 'ছবি'), text('caption', 'ক্যাপশন'), button], defaultProps: {} },
   price: {
     label: 'প্রাইস ব্লক', Component: X.PriceBlock,
@@ -100,7 +104,7 @@ export const SECTION_TYPES = {
   },
   checkout: {
     label: 'চেকআউট ফর্ম', fixed: true,
-    fields: [text('productsTitle', 'প্রোডাক্ট অংশের শিরোনাম'), text('formTitle', 'ফর্মের শিরোনাম'), text('shippingTitle', 'ডেলিভারি শিরোনাম'), text('summaryTitle', 'সারসংক্ষেপ শিরোনাম'),
+    fields: [{ key: 'layout', label: 'লেআউট', type: 'select', options: ['', 'list'] }, text('productsTitle', 'প্রোডাক্ট অংশের শিরোনাম'), text('formTitle', 'ফর্মের শিরোনাম'), text('shippingTitle', 'ডেলিভারি শিরোনাম'), text('summaryTitle', 'সারসংক্ষেপ শিরোনাম'),
       text('paymentTitle', 'পেমেন্ট শিরোনাম'), area('paymentText', 'পেমেন্ট বিবরণ'), text('buttonLabel', 'কনফার্ম বাটন লেখা'), text('nameLabel', 'নামের লেবেল'), text('addressLabel', 'ঠিকানার লেবেল'), text('phoneLabel', 'ফোনের লেবেল'), toggle('showEmail', 'ইমেইল ফিল্ড'), toggle('showCoupon', 'কুপন বক্স')],
     defaultProps: {
       productsTitle: 'যে প্রোডাক্ট নিতে চান সেটি সিলেক্ট করুন', formTitle: 'অর্ডারের তথ্য', shippingTitle: 'ডেলিভারি এলাকা', summaryTitle: 'আপনার অর্ডার',

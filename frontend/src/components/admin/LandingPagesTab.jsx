@@ -64,7 +64,7 @@ export default function LandingPagesTab() {
               <span className="text-xs text-muted-foreground">{p.orders}টি অর্ডার · {formatPrice(p.revenue)}</span>
               <div className="flex gap-1">
                 <Button variant="outline" size="sm" aria-label="এডিট" onClick={() => navigate(`/admin/landing/${p.id}`)}><Pencil className="h-4 w-4" /></Button>
-                {p.status === 'published' && <Button variant="outline" size="sm" asChild><a href={`/lp/${p.slug}`} target="_blank" rel="noreferrer" aria-label="দেখুন"><ExternalLink className="h-4 w-4" /></a></Button>}
+                {p.status === 'published' && <Button variant="outline" size="sm" asChild><a href={`/lp/${encodeURIComponent(p.slug)}`} target="_blank" rel="noreferrer" aria-label="দেখুন"><ExternalLink className="h-4 w-4" /></a></Button>}
                 <Button variant="outline" size="sm" disabled={busy} aria-label="কপি" onClick={() => run(async () => { await api.adminDuplicateLandingPage(p.id); await load() })}><Copy className="h-4 w-4" /></Button>
                 <Button variant="outline" size="sm" disabled={busy} aria-label="মুছুন" className="text-destructive"
                   onClick={() => window.confirm(`"${p.title}" মুছে ফেলবেন?`) && run(async () => { await api.adminDeleteLandingPage(p.id); await load() })}><Trash2 className="h-4 w-4" /></Button>

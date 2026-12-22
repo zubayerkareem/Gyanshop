@@ -142,3 +142,15 @@ export function Contact({ title, phone, whatsapp, messenger }) {
     </>
   )
 }
+
+// Hand-written markup with its own stylesheet, for pages copied pixel for pixel.
+// The admin who edits the page is trusted, as with the rich-text section.
+export function CustomHtml({ html, css }) {
+  return (
+    <div className="lp-custom" style={{ fontFamily: '"Hind Siliguri", sans-serif' }}>
+      {/* The store's base styles reset margins; copied pages expect the browser's own. */}
+      <style dangerouslySetInnerHTML={{ __html: `.lp-custom h1{margin-top:.67em}.lp-custom h2{margin-top:.83em}.lp-custom p{margin-top:1em}${css || ''}` }} />
+      <div dangerouslySetInnerHTML={{ __html: html || '' }} />
+    </div>
+  )
+}

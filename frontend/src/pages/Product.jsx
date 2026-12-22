@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { trackEvent } from '@/lib/metaPixel'
+import { usePageMeta } from '@/lib/seo'
 import { useCart } from '@/context/CartContext'
 import { useWishlist } from '@/context/WishlistContext'
 import { formatPrice } from '@/lib/utils'
@@ -503,6 +504,12 @@ export default function Product() {
       .catch(e => setError(e.message))
       .finally(() => setLoading(false))
   }, [id])
+
+  usePageMeta({
+    title: product && String(product.id) === String(id) ? product.name : undefined,
+    description: product?.short_description || '',
+    image: product?.image_url || '',
+  })
 
   function handleAdd() {
     if (needsSelection) return

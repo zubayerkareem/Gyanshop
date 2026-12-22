@@ -33,7 +33,36 @@ const SETTING_FIELDS = [
   { key: 'thankYouText', label: 'ধন্যবাদ বার্তা', type: 'textarea' },
 ]
 
+const SEO_FIELDS = [
+  { key: 'seo_title', label: 'শেয়ার / সার্চ টাইটেল (খালি = পেজের নাম)', type: 'text' },
+  { key: 'seo_description', label: 'শেয়ার / সার্চ বিবরণ', type: 'textarea' },
+  { key: 'og_image', label: 'শেয়ার ছবি (খালি = হিরো/প্রথম প্রোডাক্টের ছবি)', type: 'image' },
+]
+
 const input = 'w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm'
+
+// Letters (Bengali included), numbers and hyphens only: the same rule the server enforces.
+const cleanSlug = s => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}-]+/gu, '-').replace(/-{2,}/g, '-')
+const trimSlug = s => cleanSlug(s).replace(/^-+|-+$/g, '')
+
+// How the link will look when shared (mirrors the tags backend/seo.php writes).
+function SharePreview({ page, products }) {
+  const hero = page.sections.find(s => s.enabled && (s.props?.image || s.props?.images?.[0]))
+  const firstProduct = products.find(p => p.id === page.products[0]?.product_id)
+  const image = page.settings.og_image || hero?.props?.image || hero?.props?.images?.[0] || firstProduct?.image_url || ''
+  return (
+    <div className="overflow-hidden rounded-lg border bg-background">
+      <div className="flex aspect-[1.91/1] items-center justify-center bg-muted">
+        {image ? <img src={image} alt="" className="h-full w-full object-cover" /> : <span className="text-xs text-muted-foreground">ছবি নেই</span>}
+      </div>
+      <div className="space-y-0.5 border-t px-3 py-2">
+        <p className="text-[10px] uppercase text-muted-foreground">{window.location.host}</p>
+        <p className="line-clamp-2 text-sm font-semibold">{page.settings.seo_title || page.title}</p>
+        {page.settings.seo_description && <p className="line-clamp-2 text-xs text-muted-foreground">{page.settings.seo_description}</p>}
+      </div>
+    </div>
+  )
+}
 
 function Row({ section, active, onSelect, onToggle, onCopy, onRemove }) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: section.id })
@@ -66,6 +95,8 @@ export default function LandingEditor() {
   const [saving, setSaving]     = useState(false)
   const [message, setMessage]   = useState(null) // { ok, text }
   const [ready, setReady]       = useState(0)
+  const [savedSlug, setSavedSlug] = useState('')   // slug as stored on the server
+  const [copied, setCopied]     = useState(false)
   const frame = useRef(null)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }))
 
@@ -76,6 +107,7 @@ export default function LandingEditor() {
         const full = await Promise.all(data.products.map(e => api.getProduct(e.product_id).catch(() => null)))
         setProducts(list.map(p => full.find(f => f?.id === p.id) || p))
         setPage(data)
+        setSavedSlug(data.slug)
       })
       .catch(e => setMessage({ ok: false, text: e.message }))
   }, [id])
@@ -151,9 +183,11 @@ export default function LandingEditor() {
   async function save(status) {
     setSaving(true); setMessage(null)
     try {
-      const body = { ...page, status }
+      const slug = trimSlug(page.slug)
+      if (!slug) throw new Error('পেজের লিংক খালি রাখা যাবে না')
+      const body = { ...page, slug, status }
       await api.adminUpdateLandingPage(id, body)
-      setPage(body); setDirty(false)
+      setPage(body); setSavedSlug(slug); setDirty(false)
       setMessage({ ok: true, text: status === 'published' ? 'প্রকাশিত হয়েছে' : 'ড্রাফট সেভ হয়েছে' })
     } catch (e) {
       setMessage({ ok: false, text: e.message })
@@ -172,7 +206,7 @@ export default function LandingEditor() {
         {message && <span className={`text-xs ${message.ok ? 'text-green-600' : 'text-destructive'}`}>{message.text}</span>}
         <Button variant={device === 'mobile' ? 'secondary' : 'ghost'} size="sm" onClick={() => setDevice('mobile')} aria-label="মোবাইল"><Smartphone className="h-4 w-4" /></Button>
         <Button variant={device === 'desktop' ? 'secondary' : 'ghost'} size="sm" onClick={() => setDevice('desktop')} aria-label="ডেস্কটপ"><Monitor className="h-4 w-4" /></Button>
-        {published && !dirty && <Button variant="outline" size="sm" asChild><a href={`/lp/${page.slug}`} target="_blank" rel="noreferrer" aria-label="লাইভ দেখুন"><ExternalLink className="h-4 w-4" /></a></Button>}
+        {published && !dirty && <Button variant="outline" size="sm" asChild><a href={`/lp/${encodeURIComponent(page.slug)}`} target="_blank" rel="noreferrer" aria-label="লাইভ দেখুন"><ExternalLink className="h-4 w-4" /></a></Button>}
         <Button variant="outline" size="sm" disabled={saving} onClick={() => save('draft')}>{published ? 'আনপাবলিশ' : 'ড্রাফট সেভ'}</Button>
         <Button size="sm" disabled={saving} onClick={() => save('published')} className="gap-1">{saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{published ? 'আপডেট' : 'প্রকাশ করুন'}</Button>
       </header>
@@ -244,8 +278,30 @@ export default function LandingEditor() {
             <div className="space-y-3">
               <label className="block space-y-1"><span className="text-xs font-medium text-muted-foreground">পেজের নাম (ব্রাউজার ট্যাবে দেখাবে)</span>
                 <input className={input} value={page.title} onChange={e => change({ title: e.target.value })} /></label>
-              <label className="block space-y-1"><span className="text-xs font-medium text-muted-foreground">লিংক: /lp/{page.slug}</span>
-                <input className={`${input} font-mono`} value={page.slug} onChange={e => change({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-') })} /></label>
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium text-muted-foreground">পেজের লিংক (Permalink)</span>
+                <div className="flex items-center gap-1 rounded-md border border-input bg-background px-2 text-sm">
+                  <span className="shrink-0 text-xs text-muted-foreground">{window.location.host}/lp/</span>
+                  <input className="min-w-0 flex-1 bg-transparent py-1.5 font-mono outline-none" value={page.slug}
+                    onChange={e => change({ slug: cleanSlug(e.target.value) })}
+                    onBlur={() => page.slug !== trimSlug(page.slug) && change({ slug: trimSlug(page.slug) })} />
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <button type="button" className="text-primary underline" onClick={() => change({ slug: trimSlug(page.title) || `page-${Math.random().toString(36).slice(2, 6)}` })}>পেজের নাম থেকে তৈরি</button>
+                  <button type="button" className="text-primary underline" onClick={async () => {
+                    await navigator.clipboard?.writeText(`${window.location.origin}/lp/${encodeURIComponent(trimSlug(page.slug))}`)
+                    setCopied(true); setTimeout(() => setCopied(false), 1800)
+                  }}>{copied ? 'কপি হয়েছে ✓' : 'লিংক কপি'}</button>
+                </div>
+                {published && savedSlug && trimSlug(page.slug) !== savedSlug && (
+                  <p className="text-xs text-amber-600">লিংক বদলালে পুরনো লিংক (/lp/{savedSlug}) নতুন লিংকে নিজে থেকে চলে যাবে। বিজ্ঞাপনে নতুন লিংক ব্যবহার করুন।</p>
+                )}
+              </div>
+              <div className="space-y-3 rounded-lg border p-3">
+                <p className="text-sm font-bold">শেয়ার ও SEO</p>
+                <Fields fields={SEO_FIELDS} values={page.settings} onChange={settings => change({ settings })} />
+                <SharePreview page={page} products={products} />
+              </div>
               <Fields fields={SETTING_FIELDS} values={page.settings} onChange={settings => change({ settings })} />
             </div>
           )}
