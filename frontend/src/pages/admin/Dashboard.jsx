@@ -107,6 +107,9 @@ function OrdersTab() {
   const [page, setPage]               = useState(1)
   const [pageSize, setPageSize]       = useState(20)
   const [statusTab, setStatusTab]       = useState('all')
+  const [bulkStatus, setBulkStatus]       = useState('')
+  const [bulkApplying, setBulkApplying]   = useState(false)
+  const [bulkMsg, setBulkMsg]             = useState('')
   const [courierConfirm, setCourierConfirm] = useState(null) // array of order ids pending confirmation
   const [sendingCourier, setSendingCourier] = useState(false)
   const [courierResult, setCourierResult]   = useState(null)
@@ -259,6 +262,22 @@ function OrdersTab() {
     finally { setChangingStatus(null) }
   }
 
+  // WooCommerce-style bulk action: pick a status for every ticked order, then Apply.
+  // Each order goes through the normal status endpoint, so history and audit log stay accurate.
+  // Refunds are left out because each one needs its own amount.
+  async function applyBulkStatus() {
+    const targets = orders.filter(o => selected.has(o.id) && o.status !== bulkStatus)
+    if (!bulkStatus || targets.length === 0) { setBulkMsg('নির্বাচিত অর্ডারগুলো আগে থেকেই এই স্ট্যাটাসে আছে।'); return }
+    setBulkApplying(true); setBulkMsg('')
+    const done = new Set(); let failed = 0
+    for (const o of targets) {
+      try { await api.updateOrderStatus(o.id, bulkStatus); done.add(o.id) } catch { failed++ }
+    }
+    setOrders(prev => prev.map(o => done.has(o.id) ? { ...o, status: bulkStatus } : o))
+    setBulkMsg(`${done.size}টি অর্ডার "${STATUS_MAP[bulkStatus].label}" করা হয়েছে${failed ? ` · ${failed}টি ব্যর্থ` : ''}`)
+    setSelected(new Set()); setBulkStatus(''); setBulkApplying(false)
+  }
+
   async function confirmRefund() {
     const orderId = refundPrompt.orderId
     setChangingStatus(orderId)
@@ -315,6 +334,21 @@ function OrdersTab() {
         </p>
         <div className="flex items-center gap-2">
           {selected.size > 0 && (
+            <div className="flex items-center gap-1.5">
+              <Select value={bulkStatus} onValueChange={setBulkStatus}>
+                <SelectTrigger className="h-8 w-[170px] text-xs"><SelectValue placeholder="বাল্ক অ্যাকশন…" /></SelectTrigger>
+                <SelectContent align="end">
+                  {Object.entries(STATUS_MAP).filter(([val]) => val !== 'refunded').map(([val, { label, dot }]) => (
+                    <SelectItem key={val} value={val}><span className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${dot}`} />{label}</span></SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button size="sm" variant="outline" disabled={!bulkStatus || bulkApplying} onClick={applyBulkStatus} className="gap-1.5">
+                {bulkApplying && <Loader2 className="h-3.5 w-3.5 animate-spin" />}প্রয়োগ করুন
+              </Button>
+            </div>
+          )}
+          {selected.size > 0 && (
             <Button
               variant="outline" size="sm"
               disabled={sendingCourier}
@@ -366,6 +400,8 @@ function OrdersTab() {
           <Button variant="outline" size="sm" onClick={fetchOrders}>রিফ্রেশ</Button>
         </div>
       </div>
+
+      {bulkMsg && <p role="status" className="mb-3 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm font-medium text-green-800">{bulkMsg}</p>}
 
       {visible.length === 0 ? (
         <p className="text-center py-16 text-muted-foreground">{orders.length === 0 ? 'কোনো অর্ডার নেই।' : 'এই ট্যাবে কোনো অর্ডার নেই।'}</p>
