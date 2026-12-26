@@ -28,9 +28,17 @@ export const SECTION_TYPES = {
       list('bullets', 'পয়েন্ট', [text('text', 'পয়েন্ট')]), text('price', 'দাম'), text('oldPrice', 'আগের দাম'), text('priceNote', 'দামের নোট'), button, ...contact],
     defaultProps: { headline: 'আপনার হেডলাইন', buttonLabel: 'অর্ডার করুন', imageSide: 'right' },
   },
-  customHtml: {
-    label: 'কাস্টম HTML + CSS', Component: X.CustomHtml,
-    fields: [area('html', 'HTML'), area('css', 'CSS')], defaultProps: { html: '', css: '' },
+  gradientHero: {
+    label: 'হিরো (গ্রেডিয়েন্ট, ছবি ডানে)', Component: X.GradientHero,
+    fields: [text('headline', 'হেডলাইন (শুরু)'), text('highlight', 'হাইলাইট করা অংশ'), text('headlineEnd', 'হেডলাইন (শেষ)'), area('text', 'ছোট লেখা (শুরু)'), text('textHighlight', 'ছোট লেখার হাইলাইট'), text('textEnd', 'ছোট লেখা (শেষ)'),
+      image('image', 'ছবি'), button, { key: 'headingColor', label: 'হেডলাইনের রং', type: 'color' }, { key: 'highlightColor', label: 'হাইলাইটের রং', type: 'color' }, { key: 'accentColor', label: 'ছোট লেখার হাইলাইট রং', type: 'color' }, { key: 'buttonColor', label: 'বাটনের রং', type: 'color' }, { key: 'gradFrom', label: 'গ্রেডিয়েন্ট শুরু', type: 'color' }, { key: 'gradTo', label: 'গ্রেডিয়েন্ট শেষ', type: 'color' }],
+    defaultProps: { headline: 'আপনার হেডলাইন', buttonLabel: 'অর্ডার করুন' },
+  },
+  emojiPoints: {
+    label: 'ইমোজি পয়েন্ট + ছবি', Component: X.EmojiPoints,
+    fields: [heading, text('subtitle', 'সাব-টাইটেল'), list('items', 'পয়েন্টসমূহ', [text('icon', 'ইমোজি'), text('title', 'বোল্ড অংশ'), area('text', 'বিবরণ')]), image('image', 'ছবি'), button,
+      { key: 'headingColor', label: 'শিরোনামের রং', type: 'color' }, { key: 'textColor', label: 'লেখার রং', type: 'color' }, { key: 'buttonColor', label: 'বাটনের রং', type: 'color' }, { key: 'bgColor', label: 'ব্যাকগ্রাউন্ড রং', type: 'color' }],
+    defaultProps: { title: 'শিরোনাম', items: [{ icon: '✅', title: 'পয়েন্ট:', text: 'বিবরণ' }], buttonLabel: 'অর্ডার করুন' },
   },
   image: { label: 'বড় ছবি', Component: X.ImageBlock, fields: [image('image', 'ছবি'), text('caption', 'ক্যাপশন'), button], defaultProps: {} },
   price: {

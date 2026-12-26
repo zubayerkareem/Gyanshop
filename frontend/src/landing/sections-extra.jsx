@@ -1,5 +1,5 @@
 import { Check, ImageIcon, MessageCircle, Phone } from 'lucide-react'
-import { ICONS, CtaButton, Heading } from './sections'
+import { ICONS, CtaButton, Heading, scrollToCheckout } from './sections'
 
 function Picture({ src, className = '', aspect = 'aspect-square' }) {
   if (src) return <img src={src} alt="" loading="lazy" className={`w-full ${className}`} />
@@ -143,14 +143,72 @@ export function Contact({ title, phone, whatsapp, messenger }) {
   )
 }
 
-// Hand-written markup with its own stylesheet, for pages copied pixel for pixel.
-// The admin who edits the page is trusted, as with the rich-text section.
-export function CustomHtml({ html, css }) {
+const FONT = { fontFamily: '"Hind Siliguri", sans-serif' }
+
+// Rounded pill button used by the emerald blocks; the colour comes from the block.
+function PillButton({ label, color = '#d97706' }) {
+  if (!label) return null
   return (
-    <div className="lp-custom" style={{ fontFamily: '"Hind Siliguri", sans-serif' }}>
-      {/* The store's base styles reset margins; copied pages expect the browser's own. */}
-      <style dangerouslySetInnerHTML={{ __html: `.lp-custom h1{margin-top:.67em}.lp-custom h2{margin-top:.83em}.lp-custom p{margin-top:1em}${css || ''}` }} />
-      <div dangerouslySetInnerHTML={{ __html: html || '' }} />
+    <button type="button" onClick={scrollToCheckout}
+      className="inline-block rounded-full px-[42px] py-[14px] text-[19px] font-bold uppercase tracking-[0.5px] text-white transition duration-300 hover:-translate-y-[3px]"
+      style={{ backgroundColor: color, boxShadow: `0 10px 20px color-mix(in srgb, ${color} 30%, transparent)` }}>
+      {label}
+    </button>
+  )
+}
+
+// Hero on a soft gradient: headline with one highlighted phrase, short text, product photo and a pill button.
+export function GradientHero({ headline, highlight, headlineEnd, text, textHighlight, textEnd, image, buttonLabel, headingColor = '#065f46', highlightColor = '#d97706', accentColor = '#059669', buttonColor = '#d97706', gradFrom = '#ffffff', gradTo = '#ecfdf5' }) {
+  return (
+    <div className="px-[15px] py-[25px]" style={{ ...FONT, backgroundImage: `linear-gradient(135deg, ${gradFrom} 0%, ${gradTo} 100%)` }}>
+      <div className="mx-auto flex max-w-[1100px] flex-col items-center gap-[15px] min-[992px]:grid min-[992px]:grid-cols-[1.2fr_0.8fr] min-[992px]:gap-[30px]">
+        <div className="text-center min-[992px]:order-1 min-[992px]:text-left">
+          <h1 className="mb-2 mt-[.67em] text-[28px] font-bold leading-[1.35] min-[992px]:text-[46px]" style={{ color: headingColor }}>
+            {headline}{highlight && <> <span className="font-extrabold" style={{ color: highlightColor }}>{highlight}</span></>}{headlineEnd && <> {headlineEnd}</>}
+          </h1>
+          <p className="mb-2 mt-4 text-[18px] text-[#475569]">
+            {text}{textHighlight && <> <span className="font-extrabold" style={{ color: accentColor }}>{textHighlight}</span></>}{textEnd && <> {textEnd}</>}
+          </p>
+        </div>
+        <div className="w-full min-[992px]:order-2 min-[992px]:row-span-2 min-[992px]:row-start-1">
+          {image
+            ? <img src={image} alt="" className="mb-2 block h-auto w-full rounded-[20px] object-cover shadow-[0_20px_40px_rgba(6,95,70,0.12)]" />
+            : <div className="mb-2 flex aspect-square w-full items-center justify-center rounded-[20px] bg-neutral-200/70 text-neutral-400"><ImageIcon className="h-8 w-8" /></div>}
+        </div>
+        <div className="mt-5 text-center min-[992px]:order-3 min-[992px]:text-left"><PillButton label={buttonLabel} color={buttonColor} /></div>
+      </div>
+    </div>
+  )
+}
+
+// Heading, one-line intro, a list of emoji points with a button on one side and a square photo on the other.
+export function EmojiPoints({ title, subtitle, items = [], image, buttonLabel, headingColor = '#047857', textColor = '#1e293b', lineColor = '#065f46', buttonColor = '#d97706', bgColor = '#f0fdf4' }) {
+  return (
+    <div className="px-[15px] py-[20px] min-[992px]:py-[45px]" style={{ ...FONT, backgroundColor: bgColor }}>
+      <div className="mx-auto max-w-[1100px]">
+        <div className="text-center">
+          {title && <h2 className="mb-[10px] mt-[.83em] text-[26px] font-bold" style={{ color: headingColor }}>{title}</h2>}
+          {subtitle && <p className="mb-2 mt-4 text-[18px] text-[#475569]">{subtitle}</p>}
+        </div>
+        <div className="mt-[25px] grid grid-cols-1 items-center gap-[25px] min-[992px]:grid-cols-[1.1fr_0.9fr] min-[992px]:gap-[40px]">
+          <div>
+            <div className="my-[10px] text-left">
+              {items.map((item, i) => (
+                <div key={i} className="flex items-start gap-[14px] border-b py-[16px] text-[19px] font-medium" style={{ color: textColor, borderColor: `color-mix(in srgb, ${lineColor} 10%, transparent)` }}>
+                  <span className="shrink-0 text-[24px] leading-[1.2]">{item.icon}</span>
+                  <span><b>{item.title}</b>{item.title && item.text ? ' ' : ''}{item.text}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-5 text-center"><PillButton label={buttonLabel} color={buttonColor} /></div>
+          </div>
+          <div className="mt-[15px] text-center min-[992px]:mt-0">
+            {image
+              ? <div className="relative mx-auto aspect-square w-full max-w-[500px] overflow-hidden rounded-[20px] shadow-[0_10px_25px_rgba(6,95,70,0.08)]"><img src={image} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" /></div>
+              : <div className="mx-auto flex aspect-square w-full max-w-[500px] items-center justify-center rounded-[20px] bg-neutral-200/70 text-neutral-400"><ImageIcon className="h-8 w-8" /></div>}
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

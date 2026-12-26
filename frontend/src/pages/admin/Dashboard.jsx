@@ -106,6 +106,7 @@ function OrdersTab() {
   const [bulkDeleting, setBulkDeleting] = useState(false)
   const [page, setPage]               = useState(1)
   const [pageSize, setPageSize]       = useState(20)
+  const [statusTab, setStatusTab]       = useState('all')
   const [courierConfirm, setCourierConfirm] = useState(null) // array of order ids pending confirmation
   const [sendingCourier, setSendingCourier] = useState(false)
   const [courierResult, setCourierResult]   = useState(null)
@@ -271,8 +272,21 @@ function OrdersTab() {
     finally { setChangingStatus(null) }
   }
 
-  const totalPages   = Math.max(1, Math.ceil(orders.length / pageSize))
-  const paginated    = orders.slice((page - 1) * pageSize, page * pageSize)
+  // Tabs group the ten statuses into the few a shop owner watches day to day.
+  const STATUS_TABS = [
+    { key: 'all',        label: 'সব',        statuses: null },
+    { key: 'pending',    label: 'পেন্ডিং',    statuses: ['pending'] },
+    { key: 'processing', label: 'প্রসেসিং',   statuses: ['confirmed', 'packing', 'warehouse', 'courier'] },
+    { key: 'complete',   label: 'কমপ্লিট',    statuses: ['delivered'] },
+    { key: 'cancelled',  label: 'বাতিল',      statuses: ['cancelled'] },
+    { key: 'other',      label: 'অন্যান্য',   statuses: ['refunded', 'returned', 'fraud'] },
+  ]
+  const tabCounts = Object.fromEntries(STATUS_TABS.map(tab => [tab.key, tab.statuses ? orders.filter(o => tab.statuses.includes(o.status)).length : orders.length]))
+  const activeTab = STATUS_TABS.find(tab => tab.key === statusTab) || STATUS_TABS[0]
+  const visible   = activeTab.statuses ? orders.filter(o => activeTab.statuses.includes(o.status)) : orders
+
+  const totalPages   = Math.max(1, Math.ceil(visible.length / pageSize))
+  const paginated    = visible.slice((page - 1) * pageSize, page * pageSize)
   const allSelected  = paginated.length > 0 && paginated.every(o => selected.has(o.id))
   const someSelected = paginated.some(o => selected.has(o.id)) && !allSelected
 
@@ -281,10 +295,22 @@ function OrdersTab() {
 
   return (
     <>
+      {/* Status tabs with live counts */}
+      <div className="mb-4 flex flex-wrap gap-2" role="tablist">
+        {STATUS_TABS.map(tab => (
+          <button key={tab.key} type="button" role="tab" aria-selected={statusTab === tab.key}
+            onClick={() => { setStatusTab(tab.key); setPage(1); setSelected(new Set()) }}
+            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-semibold transition-colors ${statusTab === tab.key ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background hover:bg-muted'}`}>
+            {tab.label}
+            <span className={`rounded-full px-2 text-xs ${statusTab === tab.key ? 'bg-primary-foreground/20' : 'bg-muted text-muted-foreground'}`}>{tabCounts[tab.key]}</span>
+          </button>
+        ))}
+      </div>
+
       {/* Toolbar */}
       <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
         <p className="text-sm text-muted-foreground">
-          মোট {orders.length}টি অর্ডার
+          {activeTab.statuses ? `${activeTab.label}: ` : 'মোট '}{visible.length}টি অর্ডার
           {selected.size > 0 && <span className="ml-2 font-semibold text-foreground">· {selected.size}টি নির্বাচিত</span>}
         </p>
         <div className="flex items-center gap-2">
@@ -315,7 +341,7 @@ function OrdersTab() {
               variant="outline" size="sm"
               className="gap-2"
               onClick={() => downloadCsv(
-                orders.map(o => ({
+                visible.map(o => ({
                   ...o,
                   items: (o.items || []).map(i => `${i.product_name}${i.variant_label ? ` (${i.variant_label})` : ''}×${i.quantity}`).join('; '),
                 })),
@@ -341,8 +367,8 @@ function OrdersTab() {
         </div>
       </div>
 
-      {orders.length === 0 ? (
-        <p className="text-center py-16 text-muted-foreground">কোনো অর্ডার নেই।</p>
+      {visible.length === 0 ? (
+        <p className="text-center py-16 text-muted-foreground">{orders.length === 0 ? 'কোনো অর্ডার নেই।' : 'এই ট্যাবে কোনো অর্ডার নেই।'}</p>
       ) : (
         <div className="rounded-md border overflow-hidden">
           <Table>
@@ -450,7 +476,7 @@ function OrdersTab() {
             </TableBody>
           </Table>
           <PaginationBar
-            page={page} totalPages={totalPages} total={orders.length}
+            page={page} totalPages={totalPages} total={visible.length}
             pageSize={pageSize} onPage={setPage} onPageSize={setPageSize}
           />
         </div>
